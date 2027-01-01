@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
-const {execFile}=require('node:child_process');
+const {execFile}=require('./managed-processes.cjs');
 function validateProject(data){
  const name=typeof data?.name==='string'?data.name.trim():'';
  const url=new URL(data?.url);

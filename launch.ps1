@@ -89,7 +89,7 @@ try {
         # This is the visible interactive viewer requested by the user.
         $browserArgs = @(
             ('"--user-data-dir=' + $profilePath + '"'),
-            '--no-first-run', '--no-default-browser-check',
+            '--no-first-run', '--no-default-browser-check', '--disable-background-mode',
             '--start-fullscreen', '--start-maximized', ('--app=' + $openUrl)
         )
         Start-Process -FilePath $browserPath -ArgumentList $browserArgs -WindowStyle Normal
@@ -112,6 +112,5 @@ try {
     Write-Host ''
     Write-Host ('PDF viewer: ' + $_.Exception.Message) -ForegroundColor Red
     Write-Host ''
-    Read-Host 'Press Enter to close'
     exit 1
 }

@@ -4,7 +4,7 @@
 // only an idempotent restore/maximize operation for this reader's own window.
 const crypto = require('node:crypto');
 const path = require('node:path');
-const {execFile} = require('node:child_process');
+const {execFile} = require('./managed-processes.cjs');
 function restoreWindow(profileRoot, token, action = 'Restore') {
   if (!/^[a-f0-9]{32}$/.test(token)) return Promise.reject(new Error('Invalid window token.'));
   if (!['Restore','Enter','Icon'].includes(action)) return Promise.reject(new Error('Invalid window action.'));

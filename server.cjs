@@ -14,6 +14,7 @@ const {createCatalog} = require('./book-catalog.cjs');
 const catalog = createCatalog(__dirname);
 const {createUpdater} = require('./updater.cjs');
 const appRelease = require('./app-release.json');
+const {attachViewerLifecycle} = require('./viewer-lifecycle.cjs');
 
 const HOST = '127.0.0.1';
 const PORT = 43187;
@@ -24,7 +25,7 @@ const LIBRARY_ROOT = fs.existsSync(path.join(ROOT, 'library')) ? path.join(ROOT,
 const INSTANCE = crypto.createHash('sha256').update(path.resolve(ROOT).toLowerCase()).digest('hex').slice(0, 16);
 const LIBRARY_NAMES = ['유관사 개념 pdf', '유관사 기출 pdf', '유관사 최빈출 pdf'];
 const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json', 'handoff.html', 'handoff.js']);
-STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');
+STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');STATIC_FILES.add('viewer-session.mjs');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -169,13 +170,14 @@ async function sendFile(req, res, absolute, isPdf = false) {
   stream.pipe(res);
 }
 
-function createServer() {
+function createServer({manageLifetime=false}={}) {
+  let lifetime;
   const handoff = createHandoffHandler();
   const windowControl = createWindowControl(ROOT);
   const practice = createPracticeHandler();
   const gptDraft = createGptDraftHandler();
   const updater = createUpdater(ROOT);
-  return http.createServer(async (req, res) => {
+  const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -185,6 +187,7 @@ function createServer() {
     if (req.headers.origin && ![`http://${HOST}:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return json(res, 403, {error: 'Cross-origin requests are not allowed.'});
     try {
       const url = new URL(req.url, `http://${HOST}:${PORT}`);
+      if (lifetime.handle(req,res,url)) return;
       if (await handoff(req, res, url)) return;
       if (await windowControl(req, res, url)) return;
       if (await practice(req, res, url)) return;
@@ -222,15 +225,20 @@ function createServer() {
       else res.destroy();
     }
   });
+  lifetime=attachViewerLifecycle(server,{root:ROOT,enabled:manageLifetime});
+  server.viewerLifecycle=lifetime;
+  return server;
 }
 
 if (require.main === module) {
-  const server = createServer();
+  const server = createServer({manageLifetime:!process.argv.includes('--standalone')});
+  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>void server.viewerLifecycle.shutdown(signal));
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE'
       ? `Port ${PORT} is already in use. Run launch.ps1 to verify the existing viewer.`
       : `Unable to start viewer: ${error.message}`);
     process.exitCode = 1;
+    void server.viewerLifecycle.shutdown('server-error');
   });
   server.listen(PORT, HOST, () => console.log(`PDF viewer: http://${HOST}:${PORT}`));
 }

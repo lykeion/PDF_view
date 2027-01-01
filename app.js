@@ -1,3 +1,4 @@
+import './viewer-session.mjs';
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {spreadStart, spreadPages, calculateViewportLayout} from './layout.mjs';
 import {DisplayRasterizer} from './display-raster.mjs';

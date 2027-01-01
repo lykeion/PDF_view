@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const {execFile} = require('node:child_process');
+const {execFile} = require('./managed-processes.cjs');
 function practiceUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.hostname !== 'railnote.web.app' || url.port || url.username || url.password || url.href.length > 2048) throw new Error('Invalid practice URL');

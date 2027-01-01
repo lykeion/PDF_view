@@ -42,7 +42,8 @@ function createUpdater(appRoot,{download=githubDownload,apply=launchApply}={}){
    await fs.writeFile(path.join(directory,'update.zip'),archive);await fs.writeFile(path.join(directory,'manifest.json'),JSON.stringify(latest.manifest));
    await fs.copyFile(path.join(appRoot,'update-apply.ps1'),path.join(directory,'apply.ps1'));
    const job={root:appRoot,directory,serverPid:process.pid,node:process.execPath,version:latest.manifest.version,allowed:require('./app-files.cjs')};await fs.writeFile(path.join(directory,'job.json'),JSON.stringify(job));
-   await apply(path.join(directory,'apply.ps1'),path.join(directory,'job.json'));
+   const resume=await require('./viewer-lifecycle.cjs').prepareViewerUpdate();
+   try{await apply(path.join(directory,'apply.ps1'),path.join(directory,'job.json'));}catch(error){resume();throw error;}
    state={phase:'restarting',message:'파일 검증 후 프로그램을 다시 시작합니다…'};return{scheduled:true,version:latest.manifest.version};
   }catch(error){state={phase:'error',message:error.message};throw error;}finally{busy=false;}
  }
