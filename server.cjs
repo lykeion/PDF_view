@@ -1,6 +1,6 @@
 'use strict';
 
-// This server only exposes the viewer assets and the three original PDF folders.
+// This server only exposes the viewer assets and the permitted PDF folders.
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -23,13 +23,19 @@ const ROOT = __dirname;
 const WORKSPACE = path.resolve(ROOT, '..', '..');
 const LIBRARY_ROOT = fs.existsSync(path.join(ROOT, 'library')) ? path.join(ROOT, 'library') : WORKSPACE;
 const INSTANCE = crypto.createHash('sha256').update(path.resolve(ROOT).toLowerCase()).digest('hex').slice(0, 16);
-const LIBRARY_NAMES = ['유관사 개념 pdf', '유관사 기출 pdf', '유관사 최빈출 pdf','경영학 개념 pdf'];
-const projectLibrary = path.join(WORKSPACE,'..','경영학 학습','04_산출물','경영학 개념 pdf');
-function libraryBase(name){
+const LIBRARY_NAMES = ['유관사 개념 pdf','유관사 기출 pdf','유관사 최빈출 pdf','경영학 개념 pdf','NCS 개념 pdf'];
+const personalData = path.join(ROOT,'user-data');
+const studyProjects = new Map([['경영학 개념 pdf','경영학 학습'],['NCS 개념 pdf','NCS 학습']]);
+function libraryBase(name) {
   const local=path.join(LIBRARY_ROOT,name);
-  if(name==='경영학 개념 pdf' && ROOT===path.join(WORKSPACE,'01_소스','뷰어') &&
-      path.basename(WORKSPACE)==='pdf' && !fs.existsSync(local))return projectLibrary;
+  if(studyProjects.has(name) && ROOT===path.join(WORKSPACE,'01_소스','뷰어') &&
+      path.basename(WORKSPACE)==='pdf' && !fs.existsSync(local))
+    return path.join(WORKSPACE,'..',studyProjects.get(name),'04_산출물',name);
   return local;
+}
+async function realDirectory(dir) {
+  try { const s=await fsp.lstat(dir);return s.isDirectory()&&!s.isSymbolicLink(); }
+  catch { return false; }
 }
 const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs','management-split.mjs','scan-reader.mjs','scan-index.mjs', 'handoff.html', 'handoff.js']);
 STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');STATIC_FILES.add('viewer-session.mjs');
@@ -82,11 +88,12 @@ async function scanLibrary() {
     const groups = [];
     const allFiles = [];
     const nextMap = new Map();
+    const syncedRoot=path.join(personalData,'library');
+    const hasSynced=await realDirectory(personalData)&&await realDirectory(syncedRoot);
     const scanned = await Promise.all(LIBRARY_NAMES.map(async name=>{
-      const base = libraryBase(name);
       const groupFiles = [];
       let visited = 0;
-      async function walk(directory, depth) {
+      async function walk(base, directory, depth) {
         if (depth > 6 || visited > 10000) return;
         let entries;
         try {
@@ -99,7 +106,7 @@ async function scanLibrary() {
           if (++visited > 10000) return;
           if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
           const absolute = path.join(directory, entry.name);
-          if (entry.isDirectory()) await walk(absolute, depth + 1);
+          if (entry.isDirectory()) await walk(base, absolute, depth + 1);
           else if (entry.isFile() && path.extname(entry.name).toLowerCase() === '.pdf') {
             try {
               const relativePath = path.relative(base, absolute).split(path.sep).join('/');
@@ -107,6 +114,7 @@ async function scanLibrary() {
               if (!checked) continue;
               const info = await fsp.stat(checked);
               const id = crypto.createHash('sha256').update(name + '/' + relativePath).digest('hex').slice(0, 24);
+              if(nextMap.has(id))continue;
               const item = {id, name: entry.name, relativePath, size: info.size, modified: info.mtimeMs, group: name};
               groupFiles.push(item);
 
@@ -115,7 +123,13 @@ async function scanLibrary() {
           }
         }
       }
-      await walk(base, 0);
+      const primary=libraryBase(name);
+      await walk(primary, primary, 0);
+      if(hasSynced){
+        const managed=path.join(syncedRoot,name);
+        await walk(managed,managed,0);
+        groupFiles.sort((a,b)=>a.relativePath.localeCompare(b.relativePath,'ko',{numeric:true}));
+      }
       return {name, files: groupFiles};
     }));
     for(const group of scanned)if(group.files.length){
@@ -193,6 +207,32 @@ function createServer({manageLifetime=false}={}) {
   const practice = createPracticeHandler();
   const gptDraft = createGptDraftHandler();
   const updater = createUpdater(ROOT);
+  const textbooks = require('./library-updates.cjs').createBookUpdates({
+    root:personalData,
+    async existing(){
+      await scanLibrary();
+      const files=[];
+      for(const {base,relativePath} of filesById.values()){
+        if(isWithin(personalData,base))continue;
+        const file=await safeRegularFile(base,relativePath).catch(()=>null);
+        if(file)files.push(file);
+      }
+      const books=path.join(personalData,'books');
+      if(await realDirectory(books)){
+        const custom=await catalog.library();
+        for(const item of custom.files)if(/^[a-f0-9]{24}$/.test(item.id)){
+          const file=await safeRegularFile(books,item.id+'.pdf').catch(()=>null);
+          if(file)files.push(file);
+        }
+      }
+      return files;
+    },
+    async refresh(){
+      if(libraryLoading)await libraryLoading;
+      libraryTimestamp=0;
+      await scanLibrary();
+    }
+  });
   const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -212,6 +252,7 @@ function createServer({manageLifetime=false}={}) {
         const file=await catalog.resolve(url.searchParams.get('id'));if(!file)return json(res,404,{error:'PDF를 찾지 못했습니다.'});return await sendFile(req,res,file,true);
       }
       if (await catalog.handler(req,res,url)) return;
+      if (await textbooks.handler(req,res,url)) return;
       if (await updater.handler(req,res,url)) return;
       if (!['GET', 'HEAD'].includes(req.method)) {
         res.setHeader('Allow', 'GET, HEAD');

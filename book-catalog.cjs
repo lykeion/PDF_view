@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
-const category=value=>['retail','business','other'].includes(value)?value:'';
+const category=value=>['retail','business','ncs','other'].includes(value)?value:'';
 const id=()=>crypto.randomBytes(12).toString('hex');
 const label=value=>{if(typeof value!=='string'||!value.trim()||value.length>180||/[\x00-\x1f\\/]/.test(value))throw new Error('이름은 1~180자로 입력하고 / 또는 \\ 문자는 제외해 주세요.');return value.trim();};
 function createCatalog(appRoot){

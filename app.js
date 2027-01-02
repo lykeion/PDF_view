@@ -756,7 +756,7 @@ const bookNav = (() => {
   }
   async function openChapter(target){
     const file=state.library.flatMap(g=>g.files).find(f=>splitFile(f)?.fingerprint===target.fingerprint);
-    if(!file){toast('책장 관리에서 경영학 개념 PDF 폴더를 등록해 주세요.');return;}
+    if(!file){toast('교재 업데이트에서 '+subjects[target.subject]+' 교재를 받거나 책장 관리에서 폴더째 등록해 주세요.');return;}
     if(!await openLibraryFile(file))return;
     if(splitInfo(state.pdf)?.fingerprint!==target.fingerprint){toast('해당 장의 PDF를 확인할 수 없습니다.');return;}
     await jump(target.dest);
@@ -1006,20 +1006,26 @@ function highlightFile(reveal=false) {
     }else button.removeAttribute('aria-current');
   }
 }
-const subjects={retail:'유관사',business:'경영',other:'내 자료'};
+const subjects={retail:'유관사',business:'경영',ncs:'NCS',other:'내 자료'};
 let shelfFilter='all';
 function fileSubject(file){
   if(file.category&&Object.hasOwn(subjects,file.category))return file.category;
-  if(!file.custom)return file.group.startsWith('경영')?'business':'retail';
+  if(!file.custom){
+    if(/^NCS/i.test(file.group))return 'ncs';
+    return file.group.startsWith('경영')?'business':'retail';
+  }
+  const split=splitFile(file);
+  if(split)return split.subject;
   const name=file.relativePath.normalize('NFC');
-  if(splitFile(file)||file.size===430800097||/경영학|경영개론|경영기출|^경영[/ _]|^Management\.pdf$/i.test(name))return 'business';
+  if(/NCS|직업기초능력/i.test(name))return 'ncs';
+  if(file.size===430800097||/경영학|경영개론|경영기출|^경영[/ _]|^Management\.pdf$/i.test(name))return 'business';
   if(/유관사|유통관리사|^기출_20\d\d년|^최빈출_/.test(name)||retailSizes.has(file.size))return 'retail';
   return 'other';
 }
 const retailSizes=new Set(Object.entries(weights).filter(([id])=>id!==management.fingerprint).map(([,sizes])=>sizes.reduce((sum,size)=>sum+size,0)));
 function renderLibrary(){
   const library=$('library'),query=$('librarySearch').value.normalize('NFC').toLowerCase().trim();
-  const books={business:[],retail:[],other:[]};
+  const books=Object.fromEntries(Object.keys(subjects).map(key=>[key,[]]));
   for(const group of state.library)for(const file of group.files)books[fileSubject(file)].push(file);
   if(shelfFilter!=='all'&&!books[shelfFilter].length)shelfFilter='all';
   for(const button of $('shelfSubjects').children){
@@ -1046,7 +1052,7 @@ function renderLibrary(){
       title.className='name';title.textContent=file.name.replace(/\.pdf$/i,'');
       detail.className='size';
       const folder=file.relativePath.split('/').slice(0,-1).join(' › ');
-      const type=file.custom?(file.size===430800097?'합본':''):file.group.replace(/^(유관사|경영학) | pdf$/g,'');
+      const type=file.custom?(file.size===430800097?'합본':''):file.group.replace(/^(유관사|경영학|NCS) | pdf$/g,'');
       detail.textContent=[type,folder,formatSize(file.size)].filter(Boolean).join(' · ');
       info.append(title,detail);button.append(info);
       button.onclick=()=>void openLibraryFile(file);
@@ -1070,7 +1076,7 @@ async function loadLibrary() {
   catch { $('library').innerHTML = '<p class="muted">책장을 불러오지 못했습니다.<br>PDF 열기로 파일을 선택할 수 있어요.</p>'; }
 }
 initLibraryManager({reloadLibrary:loadLibrary,toast});
-initUpdateClient({beforeRestart:savePosition,toast});
+initUpdateClient({beforeRestart:savePosition,toast,reloadLibrary:loadLibrary});
 async function restoreLastDocument() {
   try {
     let last = JSON.parse(localStorage.getItem('naranhi-last-document') || 'null');

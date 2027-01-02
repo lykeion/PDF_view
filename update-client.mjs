@@ -1,4 +1,69 @@
-export function initUpdateClient({beforeRestart}){
+function initBookUpdates({toast,reloadLibrary}) {
+ const $=id=>document.getElementById(id);
+ const dialog=$('updateDialog'),message=$('textbookStatus'),meter=$('textbookProgress');
+ const controls=['textbookCheck','textbookConnect','textbookLogin','textbookForget'];
+ let active=false,autoAttempted=false,lastReload=0;
+ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ async function request(action,token) {
+  const url='/api/textbooks/'+action;
+  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(7000),...(action==='status'?{}:
+   {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(token?{token}:{})})});
+  if(!response.ok)throw Error('교재를 확인하지 못했습니다.');
+  return response.json();
+ }
+ function show(data){
+  message.textContent=data.message;
+  meter.hidden=!(data.phase==='busy'&&data.totalBytes>0);
+  if(!meter.hidden){meter.max=data.totalBytes;meter.value=data.bytes;}
+  $('showUpdate').classList.toggle('books-pending',data.phase==='busy'||data.phase==='auth'||data.phase==='error');
+  if(data.phase==='auth')$('textbookAccess').open=true;
+ }
+ async function start(action='sync',token){
+  if(active||action==='auto'&&autoAttempted)return;
+  active=true;autoAttempted=true;
+  for(const id of controls)$(id).disabled=true;
+  try{
+   let result=await request(action,token);token='';
+   show(result);
+   while(result.phase==='busy'){
+    await sleep(850);
+    result=await request('status');
+    show(result);
+   }
+   if(result.phase==='complete'&&(action==='connect'||action==='login'))$('textbookAccess').open=false;
+   if(result.downloaded&&result.run!==lastReload){
+    lastReload=result.run;
+    await reloadLibrary();
+    if(!dialog.open)toast(result.message);
+   }
+   if(!dialog.open&&result.phase==='auth')toast('새 교재를 받으려면 책장 → 업데이트에서 GitHub에 연결하세요.');
+   if(!dialog.open&&result.phase==='error')toast('교재를 모두 받지 못했습니다. 책장 → 업데이트에서 다시 확인하세요.');
+  }catch{
+   message.textContent='교재 서버에 연결하지 못했습니다. 다시 확인하세요.';
+   meter.hidden=true;
+  }finally{
+   for(const id of controls)$(id).disabled=false;
+   active=false;
+  }
+ }
+ $('textbookCheck').onclick=()=>void start();
+ $('textbookLogin').onclick=()=>void start('login');
+ $('textbookForget').onclick=()=>void start('forget');
+ $('textbookConnect').onclick=()=>{
+  const input=$('textbookToken'),token=input.value.trim();
+  input.value='';
+  if(!token){input.focus();return;}
+  void start('connect',token);
+ };
+ dialog.addEventListener('close',()=>{$('textbookToken').value='';});
+ // Old viewer releases reload this page after replacing the app. A changed
+ // version bypasses the recent-check cache, even if the app is already up to date.
+ setTimeout(()=>{if(!dialog.open)void start('auto');},5500);
+ return start;
+}
+
+export function initUpdateClient({beforeRestart,toast,reloadLibrary}){
+ const syncBooks=initBookUpdates({toast,reloadLibrary});
  const $=id=>document.getElementById(id);
  let busy=false,checking=false;
  const message=text=>$('updateStatus').textContent=text;
@@ -23,9 +88,11 @@ export function initUpdateClient({beforeRestart}){
    const data=await request('check');
    $('updateCurrent').textContent=data.current;
    $('updateInstall').disabled=!data.available;
+   if(!data.available)void syncBooks();
+   else if($('textbookProgress').hidden)$('textbookStatus').textContent='새 버전이 열리면 교재를 자동으로 확인합니다.';
    message(data.available?`새 버전 ${data.latest}을 받을 수 있습니다.`:'최신 버전입니다.');
    $('showUpdate').classList.toggle('update-available',data.available);
-  }catch(error){message(error.message);}
+  }catch(error){message(error.message);void syncBooks();}
   finally{checking=false;$('updateCheck').disabled=false;}
  }
  $('showUpdate').onclick=async()=>{
@@ -34,7 +101,7 @@ export function initUpdateClient({beforeRestart}){
    const data=await read('/api/update/status');
    $('updateCurrent').textContent=data.current;
    $('updateRepository').textContent=data.repository;
-   if(data.phase==='error'){message(data.message);return;}
+   if(data.phase==='error'){message(data.message);void syncBooks();return;}
   }catch{}
   await check();
  };

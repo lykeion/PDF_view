@@ -25,7 +25,7 @@
         <ul id="bookTree"></ul>
       </nav>
       <div class="segmented book-tabs" id="shelfSubjects" aria-label="교재 구분">
-        <button data-subject="all" aria-pressed="true">전체</button><button data-subject="retail">유관사</button><button data-subject="business">경영</button><button data-subject="other">내 자료</button>
+        <button data-subject="all" aria-pressed="true">전체</button><button data-subject="retail">유관사</button><button data-subject="business">경영</button><button data-subject="ncs">NCS</button><button data-subject="other">내 자료</button>
       </div>
       <label class="library-search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="librarySearch" type="search" placeholder="파일 찾기" aria-label="책장에서 파일 찾기"></label>
       <div class="sidebar-actions"><button id="manageLibrary" class="text-button">책장 관리</button><button id="showUpdate" class="text-button">업데이트</button></div>
@@ -152,13 +152,32 @@
   <dialog id="libraryManager" class="library-manager" aria-labelledby="libraryManagerTitle">
     <div class="panel-heading"><strong id="libraryManagerTitle">내 자료와 목차 관리</strong><button id="libraryManagerClose" class="icon-button" aria-label="책장 관리 닫기">×</button></div>
     <p>파일을 선택해 등록하면 이 프로그램의 자료 폴더에 복사해 보관합니다. 기본 교재는 책장에 계속 표시됩니다.</p>
-    <div class="catalog-actions"><select id="importCategory" aria-label="등록할 책장"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="other">내 자료</option></select><button id="catalogAddPdf" class="primary">PDF 등록</button><button id="catalogAddDirectory" class="text-button">폴더째 등록</button><button id="catalogRoot" class="text-button">맨 위 선택</button></div>
+    <div class="catalog-actions"><select id="importCategory" aria-label="등록할 책장"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="ncs">NCS</option><option value="other">내 자료</option></select><button id="catalogAddPdf" class="primary">PDF 등록</button><button id="catalogAddDirectory" class="text-button">폴더째 등록</button><button id="catalogRoot" class="text-button">맨 위 선택</button></div>
     <input id="catalogFiles" type="file" accept=".pdf,application/pdf" multiple hidden><input id="catalogDirectory" type="file" webkitdirectory multiple hidden>
     <div class="catalog-folder"><input id="catalogNewFolder" placeholder="새 목차 / 폴더 이름" aria-label="새 목차 이름" maxlength="180"><button id="catalogAddFolder" class="text-button">목차 추가</button></div>
-    <div class="catalog-layout"><div id="catalogTree" class="catalog-tree" aria-label="내 자료 목차"></div><div class="catalog-editor"><label>이름<input id="catalogName" maxlength="180" aria-label="목차 항목 이름"></label><label>책장<select id="catalogCategory"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="other">내 자료</option></select></label><label>위치<select id="catalogParent" aria-label="목차 항목 위치"></select></label><button id="catalogSave" class="primary">변경 저장</button><div class="catalog-order"><button id="catalogUp" class="text-button">위로 ↑</button><button id="catalogDown" class="text-button">아래로 ↓</button><button id="catalogRemove" class="text-button">책장에서 제외</button></div></div></div>
+    <div class="catalog-layout"><div id="catalogTree" class="catalog-tree" aria-label="내 자료 목차"></div><div class="catalog-editor"><label>이름<input id="catalogName" maxlength="180" aria-label="목차 항목 이름"></label><label>책장<select id="catalogCategory"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="ncs">NCS</option><option value="other">내 자료</option></select></label><label>위치<select id="catalogParent" aria-label="목차 항목 위치"></select></label><button id="catalogSave" class="primary">변경 저장</button><div class="catalog-order"><button id="catalogUp" class="text-button">위로 ↑</button><button id="catalogDown" class="text-button">아래로 ↓</button><button id="catalogRemove" class="text-button">책장에서 제외</button></div></div></div>
     <p id="libraryStatus" class="manager-status" role="status"></p><details><summary>제외한 항목 복원</summary><div id="catalogTrash"></div></details>
   </dialog>
-  <dialog id="updateDialog" class="update-dialog" aria-labelledby="updateTitle"><div class="panel-heading"><strong id="updateTitle">프로그램 업데이트</strong><button id="updateClose" class="icon-button" aria-label="업데이트 닫기">×</button></div><p>현재 버전 <b id="updateCurrent"></b></p><p>GitHub · <span id="updateRepository">lykeion/PDF_view</span></p><p>프로그램 파일만 교체합니다. 등록한 PDF·목차·읽기 기록과 개인 설정은 유지됩니다.</p><p id="updateStatus" class="manager-status" role="status">업데이트 확인 중…</p><div class="catalog-actions"><button id="updateCheck" class="text-button">다시 확인</button><button id="updateInstall" class="primary" disabled>업데이트 후 다시 시작</button></div></dialog>
+  <dialog id="updateDialog" class="update-dialog" aria-labelledby="updateTitle">
+    <div class="panel-heading"><strong id="updateTitle">업데이트</strong><button id="updateClose" class="icon-button" aria-label="업데이트 닫기">×</button></div>
+    <h3>PDF 뷰어 <span id="updateCurrent"></span></h3>
+    <p>GitHub · <span id="updateRepository">lykeion/PDF_view</span></p>
+    <p id="updateStatus" class="manager-status" role="status">업데이트 확인 중…</p>
+    <div class="catalog-actions"><button id="updateCheck" class="text-button">다시 확인</button><button id="updateInstall" class="primary" disabled>업데이트 후 다시 시작</button></div>
+    <section class="textbook-sync">
+      <div class="panel-heading"><h3>개인 교재</h3><button class="text-button" id="textbookCheck">새 교재 확인</button></div>
+      <p>업데이트 후 유관사·경영·NCS의 새 PDF만 자동으로 받습니다. 읽기 기록과 직접 등록한 파일은 유지됩니다.</p>
+      <progress id="textbookProgress" aria-label="교재 다운로드" hidden></progress>
+      <p id="textbookStatus" role="status" aria-live="polite">교재 확인 중…</p>
+      <details id="textbookAccess"><summary>GitHub 연결 설정</summary>
+        <p>이 PC에 Git이 있으면 저장된 로그인을 사용합니다. 연결되지 않으면 아래 버튼으로 로그인하세요.</p>
+        <button id="textbookLogin" class="text-button">GitHub 로그인</button>
+        <p>Git이 없으면 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 읽기 전용 토큰 만들기 ↗</a>에서 <b>pdf-personal-library</b>만 선택하고 Contents에 Read-only를 지정하세요. 토큰은 이 PC의 Windows 계정으로 암호화해 보관합니다.</p>
+        <input type="password" id="textbookToken" aria-label="개인 교재 읽기 토큰" autocomplete="off" spellcheck="false" placeholder="Fine-grained token">
+        <div class="catalog-actions"><button id="textbookConnect" class="primary">토큰 연결</button><button id="textbookForget" class="text-button">저장한 토큰 지우기</button></div>
+      </details>
+    </section>
+  </dialog>
   <dialog id="helpDialog"><form method="dialog"><button class="dialog-close" aria-label="닫기">×</button></form><h2>키보드와 스크롤</h2><dl><dt>마우스 휠</dt><dd>문서 안에서 스크롤</dd><dt>페이지 끝에서 다시 휠</dt><dd>이전 / 다음 쪽</dd><dt>← / → · Page Up / Down</dt><dd>이전 / 다음 쪽</dd><dt>Home / End</dt><dd>첫 쪽 / 마지막 쪽</dd><dt>Ctrl + 마우스 휠</dt><dd>한 틱마다 1%p 조정</dd><dt>+ / −</dt><dd>10%p 확대 / 축소</dd><dt>0</dt><dd>화면에 맞추기</dd><dt>F11 / F · Esc</dt><dd>PDF 전체보기 · 일반 창 복원</dd><dt>R</dt><dd>회전</dd><dt>Ctrl + O</dt><dd>PDF 열기</dd></dl><p>스크롤 중 페이지의 위·아래 끝에 닿으면 먼저 멈춥니다.<br>휠 입력을 잠깐 쉬었다가 같은 방향으로 다시 움직이면 쪽을 넘깁니다.</p><p>확대 배율 100%는 화면 맞춤 기준입니다.<br>원본 스캔 해상도를 살려 표시하며, 작은 화면에 맞출 때는 축소 보간됩니다.</p></dialog>
   <dialog id="passwordDialog"><form id="passwordForm"><h2>암호가 필요한 PDF</h2><p id="passwordMessage">문서 암호를 입력하세요.</p><input id="passwordInput" type="password" autocomplete="off" aria-label="PDF 암호" required><div class="dialog-actions"><button id="passwordCancel" type="button" class="text-button">취소</button><button class="primary" type="submit">열기</button></div></form></dialog>
   <script type="module" src="app.js"></script>
