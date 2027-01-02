@@ -6,7 +6,7 @@ Windows용 로컬 PDF 뷰어입니다. 두 쪽 크기 정렬, 여백·색상·�
 
 Releases의 PDFViewer-setup.zip을 모두 압축 해제한 뒤 PDFViewer/install.cmd를 실행하세요. 교재 PDF는 포함하지 않습니다. 기존 설치에 덮어 설치하면 기존 교재와 개인 설정을 유지합니다.
 
-설치 후 책장의 업데이트 버튼으로 새 버전을 받습니다. PDFViewer-update.zip과 PDFViewer-update.json은 프로그램 내부 업데이트용입니다.
+구버전에서 재시작 안내가 계속되면 창을 닫고 최신 설치 파일로 한 번 덮어 설치하세요. 설치 후 책장의 업데이트 버튼으로 새 버전을 받습니다. PDFViewer-update.zip과 PDFViewer-update.json은 프로그램 내부 업데이트용입니다.
 
 ## 사용자 자료
 

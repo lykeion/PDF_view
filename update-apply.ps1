@@ -15,7 +15,7 @@ function SafeName([string]$name){
 }
 function HashFile([string]$file){$stream=[IO.File]::OpenRead($file);$hash=[Security.Cryptography.SHA256]::Create();try{return ([BitConverter]::ToString($hash.ComputeHash($stream))).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose();$stream.Dispose()}}
 function StartServer {
- Start-Process -FilePath $jobData.node -ArgumentList @('"'+(Join-Path $jobData.root 'server.cjs')+'"') -WorkingDirectory $jobData.root -WindowStyle Hidden
+ Start-Process -FilePath $jobData.node -ArgumentList @('"'+(Join-Path $jobData.root 'server.cjs')+'"') -WorkingDirectory $jobData.root -WindowStyle Hidden -PassThru
 }
 try{
  $jobPath=[IO.Path]::GetFullPath($Job);$jobData=[IO.File]::ReadAllText($jobPath)|ConvertFrom-Json
@@ -24,7 +24,7 @@ try{
  if(-not (Within (Join-Path $root '.updates') $directory) -or $jobPath -ne (Join-Path $directory 'job.json')){throw 'Invalid update directory'}
  NoLinks $root $jobPath
  if([IO.Path]::GetFullPath($jobData.node) -ne [IO.Path]::GetFullPath((Get-Process -Id $jobData.serverPid -ErrorAction Stop).Path)){throw 'Unexpected runtime'}
- $manifest=Get-Content -LiteralPath (Join-Path $directory 'manifest.json') -Raw|ConvertFrom-Json
+ $manifest=Get-Content -LiteralPath (Join-Path $directory 'manifest.json') -Encoding UTF8 -Raw|ConvertFrom-Json
  $zipPath=Join-Path $directory 'update.zip'
  if((HashFile $zipPath) -ne $manifest.sha256){throw 'ZIP hash mismatch'}
  $staging=Join-Path $directory 'stage';$backup=Join-Path $directory 'backup'
@@ -33,21 +33,26 @@ try{
  $archive=[IO.Compression.ZipFile]::OpenRead($zipPath)
  try{
   if($archive.Entries.Count -ne $manifest.files.Count){throw 'ZIP contains unexpected entries'}
+  $expected=@{}
+  foreach($file in $manifest.files){
+   if($expected.ContainsKey($file.path)){throw 'Duplicate manifest path'}
+   $expected[$file.path]=$file
+  }
   $seen=@{};$total=0L
   foreach($entry in $archive.Entries){
    $name=$entry.FullName
    if(-not (SafeName $name) -or $seen.ContainsKey($name.ToLowerInvariant())){throw 'Unsafe or duplicate ZIP entry'}
    $seen[$name.ToLowerInvariant()]=$true
-   $record=@($manifest.files|Where-Object{$_.path -ceq $name})
-   if($record.Count -ne 1 -or $entry.Length -ne $record[0].size -or $entry.Length -gt 100000000){throw 'Unexpected file size'}
+   $record=$expected[$name]
+   if($null -eq $record -or $record.path -cne $name -or $entry.Length -ne $record.size -or $entry.Length -gt 100000000){throw 'Unexpected file size'}
    $total+=$entry.Length;if($total -gt 250000000){throw 'Expanded update is too large'}
    $target=[IO.Path]::GetFullPath((Join-Path $staging $name));NoLinks $staging $target
    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))|Out-Null
    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$true)
-   if((HashFile $target) -ne $record[0].sha256){throw 'File hash mismatch'}
+   if((HashFile $target) -ne $record.sha256){throw 'File hash mismatch'}
   }
  }finally{$archive.Dispose()}
- $newRelease=Get-Content -LiteralPath (Join-Path $staging 'app-release.json') -Raw|ConvertFrom-Json
+ $newRelease=Get-Content -LiteralPath (Join-Path $staging 'app-release.json') -Encoding UTF8 -Raw|ConvertFrom-Json
  if($newRelease.version -ne $jobData.version -or $manifest.version -ne $jobData.version){throw 'Version mismatch'}
  foreach($name in @('server.cjs','app.js','app-release.json','update-apply.ps1')){if(-not $seen.ContainsKey($name)){throw 'Missing required app file'}}
  if($VerifyOnly){@{verified=$true;files=$manifest.files.Count;version=$manifest.version}|ConvertTo-Json -Compress;exit 0}
@@ -62,20 +67,22 @@ try{
   if(Test-Path -LiteralPath $destination){[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved))|Out-Null;Copy-Item -LiteralPath $destination -Destination $saved -Force;$changed+=$record.path}else{$newFiles+=$record.path}
   [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))|Out-Null;Copy-Item -LiteralPath $source -Destination $destination -Force
  }
- StartServer
+ $candidate=StartServer
  $ready=$false
- for($attempt=0;$attempt -lt 40;$attempt++){Start-Sleep -Milliseconds 300;try{$health=Invoke-RestMethod ('http://127.0.0.1:'+$port+'/api/health') -TimeoutSec 2;if($health.release -eq $jobData.version){$ready=$true;break}}catch{}}
+ for($attempt=0;$attempt -lt 40;$attempt++){Start-Sleep -Milliseconds 300;if($candidate.HasExited){throw 'Updated server stopped before becoming ready'};try{$health=Invoke-RestMethod ('http://127.0.0.1:'+$port+'/api/health') -TimeoutSec 2;if($health.release -eq $jobData.version){$ready=$true;break}}catch{}}
  if(-not $ready){throw 'Updated server did not become ready'}
  @{success=$true;version=$jobData.version}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $directory 'result.json') -Encoding UTF8
  # Keep one checked backup for recovery; personal files are never in this list.
 }catch{
  if($stopped){
   try{
-   $ownedAfter=@(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'"|Where-Object{$_.CommandLine -and $_.CommandLine.Contains((Join-Path $jobData.root 'server.cjs'))})
-   foreach($item in $ownedAfter){Stop-Process -Id $item.ProcessId -ErrorAction SilentlyContinue}
+   if($candidate -and -not $candidate.HasExited){
+    $candidate.Kill()
+    $null=$candidate.WaitForExit(5000)
+   }
    foreach($name in $changed){$target=[IO.Path]::GetFullPath((Join-Path $jobData.root $name));NoLinks $jobData.root $target;Copy-Item -LiteralPath (Join-Path $directory ('backup/'+$name)) -Destination $target -Force}
    foreach($name in $newFiles){$target=[IO.Path]::GetFullPath((Join-Path $jobData.root $name));NoLinks $jobData.root $target;Remove-Item -LiteralPath $target -ErrorAction SilentlyContinue}
-   StartServer
+   StartServer|Out-Null
   }catch{}
  }
  if($directory -and (Test-Path -LiteralPath $directory)){@{success=$false;version=$jobData.version;error=$_.Exception.Message}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $directory 'result.json') -Encoding UTF8}
