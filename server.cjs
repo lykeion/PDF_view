@@ -23,8 +23,15 @@ const ROOT = __dirname;
 const WORKSPACE = path.resolve(ROOT, '..', '..');
 const LIBRARY_ROOT = fs.existsSync(path.join(ROOT, 'library')) ? path.join(ROOT, 'library') : WORKSPACE;
 const INSTANCE = crypto.createHash('sha256').update(path.resolve(ROOT).toLowerCase()).digest('hex').slice(0, 16);
-const LIBRARY_NAMES = ['유관사 개념 pdf', '유관사 기출 pdf', '유관사 최빈출 pdf'];
-const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs', 'handoff.html', 'handoff.js']);
+const LIBRARY_NAMES = ['유관사 개념 pdf', '유관사 기출 pdf', '유관사 최빈출 pdf','경영학 개념 pdf'];
+const projectLibrary = path.join(WORKSPACE,'..','경영학 학습','04_산출물','경영학 개념 pdf');
+function libraryBase(name){
+  const local=path.join(LIBRARY_ROOT,name);
+  if(name==='경영학 개념 pdf' && ROOT===path.join(WORKSPACE,'01_소스','뷰어') &&
+      path.basename(WORKSPACE)==='pdf' && !fs.existsSync(local))return projectLibrary;
+  return local;
+}
+const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs','management-split.mjs','scan-reader.mjs','scan-index.mjs', 'handoff.html', 'handoff.js']);
 STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');STATIC_FILES.add('viewer-session.mjs');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -75,8 +82,8 @@ async function scanLibrary() {
     const groups = [];
     const allFiles = [];
     const nextMap = new Map();
-    for (const name of LIBRARY_NAMES) {
-      const base = path.join(LIBRARY_ROOT, name);
+    const scanned = await Promise.all(LIBRARY_NAMES.map(async name=>{
+      const base = libraryBase(name);
       const groupFiles = [];
       let visited = 0;
       async function walk(directory, depth) {
@@ -102,14 +109,17 @@ async function scanLibrary() {
               const id = crypto.createHash('sha256').update(name + '/' + relativePath).digest('hex').slice(0, 24);
               const item = {id, name: entry.name, relativePath, size: info.size, modified: info.mtimeMs, group: name};
               groupFiles.push(item);
-              allFiles.push(item);
+
               nextMap.set(id, {base, relativePath});
             } catch { /* An unreadable or concurrently removed PDF is skipped. */ }
           }
         }
       }
       await walk(base, 0);
-      groups.push({name, files: groupFiles});
+      return {name, files: groupFiles};
+    }));
+    for(const group of scanned)if(group.files.length){
+      groups.push(group);allFiles.push(...group.files);
     }
     filesById.clear();
     for (const [id, entry] of nextMap) filesById.set(id, entry);
@@ -154,6 +164,12 @@ async function sendFile(req, res, absolute, isPdf = false) {
     'Last-Modified': info.mtime.toUTCString(),
   };
   if (isPdf) headers['Content-Disposition'] = 'inline';
+  else {
+    headers.ETag='W/"'+info.size+'-'+info.mtimeMs+'"';
+    if(!req.headers.range && req.headers['if-none-match']===headers.ETag){
+      res.writeHead(304,headers);return res.end();
+    }
+  }
   if (range === false) {
     res.writeHead(416, {...headers, 'Content-Range': `bytes */${info.size}`, 'Content-Length': '0'});
     return res.end();
@@ -202,11 +218,11 @@ function createServer({manageLifetime=false}={}) {
         return json(res, 405, {error: 'Read-only server.'});
       }
       if (url.pathname === '/api/health') return json(res, 200, {app: APP, version: 1, release:appRelease.version, instance: INSTANCE, handoff: true, windowControl: true});
-      if (url.pathname === '/api/library') {const library=await scanLibrary(),custom=await catalog.library();return json(res,200,{groups:[...library.groups,custom],files:[...library.files,...custom.files]});}
+      if (url.pathname === '/api/library') {const [library,custom]=await Promise.all([scanLibrary(),catalog.library()]);const groups=[...library.groups,custom];return json(res,200,url.searchParams.has('compact')?{groups:groups.map(({name,files,custom})=>({name,files,custom}))}:{groups,files:[...library.files,...custom.files]});}
       if (url.pathname === '/api/pdf') {
         const id = url.searchParams.get('id');
         if (!/^[a-f0-9]{24}$/.test(id || '')) return json(res, 404, {error: 'PDF not found.'});
-        await scanLibrary();
+        if(!filesById.has(id))await scanLibrary();
         const entry = filesById.get(id);
         if (!entry) return json(res, 404, {error: 'PDF not found.'});
         const absolute = await safeRegularFile(entry.base, entry.relativePath);

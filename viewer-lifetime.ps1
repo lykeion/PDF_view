@@ -1,8 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][int]$ServerPid,[Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)][string]$ProfileRoot,[switch]$TrackLaunchers)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
-Add-Type @'
+Add-Type -ReferencedAssemblies 'System.Management.dll' -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -41,6 +40,50 @@ public sealed class ViewerLifetime : IDisposable {
  static bool Alive(IntPtr process){uint code;return GetExitCodeProcess(process,out code)&&code==STILL_ACTIVE;}
  public bool HasBrowser(int pid){IntPtr handle;return browsers.TryGetValue(pid,out handle)&&Alive(handle);}
  public void Track(int pid,bool browser){if(pid<=0)return;var map=browser?browsers:helpers;IntPtr old;if(map.TryGetValue(pid,out old)){if(Alive(old))return;CloseHandle(old);map.Remove(pid);}IntPtr process=OpenProcess(0x101101,false,pid);if(process==IntPtr.Zero)process=OpenProcess(0x101001,false,pid);if(process==IntPtr.Zero)return;if(!Alive(process)){CloseHandle(process);return;}map.Add(pid,process);if(browser)AssignProcessToJobObject(job,process);}
+ static void Prune(Dictionary<int,IntPtr> map){
+  List<int> dead=null;
+  foreach(var pair in map)if(!Alive(pair.Value)){
+   if(dead==null)dead=new List<int>();
+   dead.Add(pair.Key);
+  }
+  if(dead!=null)foreach(int id in dead){CloseHandle(map[id]);map.Remove(id);}
+ }
+ static bool Shell(string name){
+  return String.Equals(name,"powershell.exe",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"pwsh.exe",StringComparison.OrdinalIgnoreCase);
+ }
+ // Project just the four fields used to attribute a process to this viewer.
+ // Keep the query and process traversal out of the PowerShell object pipeline.
+ public void Scan(string root,string profile,int server,int self,bool launchers){
+  Prune(browsers);Prune(helpers);
+  var remaining=new Dictionary<int,int>();
+  string updates=Path.Combine(root,".updates")+Path.DirectorySeparatorChar;
+  string[] names={"launch.ps1","native-window.ps1","practice-app.ps1","gpt-browser.ps1"};
+  const string query="SELECT ProcessId,ParentProcessId,Name,CommandLine FROM Win32_Process WHERE Name='chrome.exe' OR Name='msedge.exe' OR Name='chrome_crashpad_handler.exe' OR Name='crashpad_handler.exe' OR Name='powershell.exe' OR Name='pwsh.exe'";
+  using(var search=new System.Management.ManagementObjectSearcher(query))
+  using(var rows=search.Get()){
+   foreach(System.Management.ManagementObject row in rows)using(row){
+    int pid=Convert.ToInt32(row["ProcessId"]);
+    if(pid==self||HasBrowser(pid)||helpers.ContainsKey(pid))continue;
+    int parent=Convert.ToInt32(row["ParentProcessId"]);
+    string command=row["CommandLine"] as string;
+    if(Shell(row["Name"] as string)){
+     string script=Script(command);
+     if(script.StartsWith(updates,StringComparison.OrdinalIgnoreCase))continue;
+     bool own=parent==server;
+     if(!own && launchers)foreach(string name in names)
+      if(String.Equals(script,Path.Combine(root,name),StringComparison.OrdinalIgnoreCase)){own=true;break;}
+     if(own)Track(pid,false);
+    }else if(OwnBrowser(command,profile))Track(pid,true);
+    else remaining[pid]=parent;
+   }
+  }
+  for(int depth=0;depth<6 && remaining.Count>0;depth++){
+   var found=new List<int>();
+   foreach(var pair in remaining)if(HasBrowser(pair.Value))found.Add(pair.Key);
+   if(found.Count==0)break;
+   foreach(int pid in found){remaining.Remove(pid);Track(pid,true);}
+  }
+ }
  public int Windows(){int count=0;EnumWindows(delegate(IntPtr window,IntPtr unused){uint pid;GetWindowThreadProcessId(window,out pid);if(HasBrowser((int)pid)&&IsWindowVisible(window)){StringBuilder name=new StringBuilder(128);GetClassName(window,name,128);if(name.ToString().StartsWith("Chrome_WidgetWin",StringComparison.Ordinal))count++;}return true;},IntPtr.Zero);return count;}
  public void Release(){if(!Limits(0))throw new InvalidOperationException("Cannot release viewer job");released=true;}
  public void Dispose(){foreach(IntPtr h in helpers.Values)TerminateProcess(h,0);if(!released){foreach(IntPtr h in browsers.Values)TerminateProcess(h,0);}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}foreach(IntPtr h in browsers.Values)CloseHandle(h);foreach(IntPtr h in helpers.Values)CloseHandle(h);browsers.Clear();helpers.Clear();}
@@ -49,31 +92,34 @@ public sealed class ViewerLifetime : IDisposable {
 $scope=$null
 try {
  $Root=[IO.Path]::GetFullPath($Root);$ProfileRoot=[IO.Path]::GetFullPath($ProfileRoot)
- $server=Get-Process -Id $ServerPid -ErrorAction SilentlyContinue;$start=if($server){$server.StartTime.ToUniversalTime().Ticks}else{0}
- $scope=[ViewerLifetime]::new();$inputTask=[ViewerLifetime]::ReadCommand();$lastScan=[DateTime]::MinValue;$seenWindow=$false;$reportedClosed=$false
+ $server=$null
+ try{$server=[Diagnostics.Process]::GetProcessById($ServerPid);$start=$server.StartTime.ToUniversalTime().Ticks}catch{$start=0}
+ $scope=[ViewerLifetime]::new();$inputTask=[ViewerLifetime]::ReadCommand();$seenWindow=$false;$reportedClosed=$false
+ $ownerPath=[IO.Path]::Combine($ProfileRoot,'lifetime-owner.json');$ownerStamp=0
+ $elapsed=[Diagnostics.Stopwatch]::StartNew();$nextScan=0
  [Console]::WriteLine('{"event":"ready"}')
  while($true){
-  try{$ownerPath=Join-Path $ProfileRoot 'lifetime-owner.json';if(Test-Path -LiteralPath $ownerPath){$owner=[IO.File]::ReadAllText($ownerPath)|ConvertFrom-Json;if($owner.pid -ne $ServerPid){$scope.Release();break}}}catch{}
+  try{
+   $stamp=[IO.File]::GetLastWriteTimeUtc($ownerPath).Ticks
+   if($stamp -ne $ownerStamp -and [IO.File]::Exists($ownerPath)){
+    $owner=[IO.File]::ReadAllText($ownerPath) | ConvertFrom-Json
+    if($owner.pid -ne $ServerPid){$scope.Release();break}
+    $ownerStamp=$stamp
+   }
+  }catch{}
   $shouldClose=$false
   if($inputTask.IsCompleted){$command=$inputTask.Result;if($command -eq 'release'){$scope.Release();[Console]::WriteLine('{"event":"released"}');break};if($null -eq $command -or $command -eq 'close'){$shouldClose=$true}else{$inputTask=[ViewerLifetime]::ReadCommand()}}
   try{$server.Refresh();if($server.HasExited -or $server.StartTime.ToUniversalTime().Ticks -ne $start){$shouldClose=$true}}catch{$shouldClose=$true}
-  if($shouldClose -or ([DateTime]::UtcNow-$lastScan).TotalMilliseconds -ge 900){
-   $lastScan=[DateTime]::UtcNow
-   $items=@(Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe' OR Name = 'msedge.exe' OR Name = 'chrome_crashpad_handler.exe' OR Name = 'crashpad_handler.exe' OR Name = 'powershell.exe' OR Name = 'pwsh.exe'")
-   foreach($item in $items){if($item.Name -notmatch '^(powershell|pwsh)\.exe$' -and [ViewerLifetime]::OwnBrowser($item.CommandLine,$ProfileRoot)){$scope.Track([int]$item.ProcessId,$true)}}
-   for($pass=0;$pass -lt 6;$pass++){foreach($item in $items){if($item.Name -notmatch '^(powershell|pwsh)\.exe$' -and $scope.HasBrowser([int]$item.ParentProcessId)){$scope.Track([int]$item.ProcessId,$true)}}}
-   foreach($item in $items){
-    if($item.ProcessId -eq $PID -or $item.Name -notmatch '^(powershell|pwsh)\.exe$'){continue}
-    $script=[ViewerLifetime]::Script($item.CommandLine)
-    if($script -and $script.StartsWith((Join-Path $Root '.updates')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){continue}
-    $owned=$item.ParentProcessId -eq $ServerPid
-    if($TrackLaunchers -and $script){foreach($name in @('launch.ps1','native-window.ps1','practice-app.ps1','gpt-browser.ps1')){if($script.Equals((Join-Path $Root $name),[StringComparison]::OrdinalIgnoreCase)){$owned=$true}}}
-    if($owned){$scope.Track([int]$item.ProcessId,$false)}
-   }
+  # Session events drive normal shutdown. Discover newly started windows promptly,
+  # then slow down process queries. Always rescan at exit, including server crashes.
+  if($shouldClose -or $elapsed.ElapsedMilliseconds -ge $nextScan){
+   try{$scope.Scan($Root,$ProfileRoot,$ServerPid,$PID,[bool]$TrackLaunchers)}catch{[Console]::Error.WriteLine('Viewer process scan unavailable.')}
+   $period=if($elapsed.ElapsedMilliseconds -lt 3500){900}elseif($seenWindow){12000}else{5000}
+   $nextScan=$elapsed.ElapsedMilliseconds+$period
   }
   if($shouldClose){break}
   $windows=$scope.Windows();if($windows -gt 0){$seenWindow=$true;$reportedClosed=$false}
   elseif($seenWindow -and -not $reportedClosed){[Console]::WriteLine('{"event":"closed"}');$reportedClosed=$true}
-  Start-Sleep -Milliseconds 250
+  $null=$inputTask.Wait(500)
  }
-} finally {if($scope){$scope.Dispose()}}
+} finally {if($scope){$scope.Dispose()};if($server){$server.Dispose()}}

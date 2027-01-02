@@ -32,6 +32,14 @@ kbd{font:10px "Segoe UI",sans-serif;color:var(--muted);white-space:nowrap}
 .library-search{margin:0 18px 16px;display:flex;align-items:center;gap:9px;padding:10px 11px;border:1px solid var(--line);border-radius:7px;background:#f4f6f0;color:#899084}
 .library-search svg{width:15px;height:15px}.library-search input{width:100%;min-width:0;border:0;background:none;outline:0;font-size:11px}
 .library{flex:1;min-height:0;overflow:auto;padding:0 12px 20px;scrollbar-width:thin}
+#shelfSubjects{margin-top:-5px;margin-bottom:10px;background:transparent;border:none;padding:0;gap:3px;height:27px}
+#shelfSubjects button{padding:3px 1px;font-size:11px;border-radius:5px;white-space:nowrap}
+#shelfSubjects button[aria-pressed=true]{background:#e0ecdf;color:#2a583c;box-shadow:none}
+.soft-colors #shelfSubjects button[aria-pressed=true]{background:#45584e;color:#e1eee7}
+#shelfSubjects button:hover{background:#799d821e}
+.shelf-group h3{display:flex;align-items:center;justify-content:space-between}
+.shelf-group h3 span{font-size:10px;font-weight:400;color:var(--muted)}
+#importCategory{font-size:12px;background:var(--paper);border-radius:6px;border:1px solid var(--line);padding:0 8px}
 .shelf-group{border-top:1px solid var(--line)}
 .shelf-group h3{font-size:12px;letter-spacing:-.02em;margin:13px 9px 6px;color:var(--green)}
 .soft-colors .shelf-group h3{color:#b9cebf}

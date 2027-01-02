@@ -24,6 +24,9 @@
         <p class="muted" id="noBookmark" hidden>일치하는 항목이 없습니다.</p>
         <ul id="bookTree"></ul>
       </nav>
+      <div class="segmented book-tabs" id="shelfSubjects" aria-label="교재 구분">
+        <button data-subject="all" aria-pressed="true">전체</button><button data-subject="retail">유관사</button><button data-subject="business">경영</button><button data-subject="other">내 자료</button>
+      </div>
       <label class="library-search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="librarySearch" type="search" placeholder="파일 찾기" aria-label="책장에서 파일 찾기"></label>
       <div class="sidebar-actions"><button id="manageLibrary" class="text-button">책장 관리</button><button id="showUpdate" class="text-button">업데이트</button></div>
       <div id="library" class="library"><p class="muted">책장을 불러오는 중…</p></div>
@@ -149,10 +152,10 @@
   <dialog id="libraryManager" class="library-manager" aria-labelledby="libraryManagerTitle">
     <div class="panel-heading"><strong id="libraryManagerTitle">내 자료와 목차 관리</strong><button id="libraryManagerClose" class="icon-button" aria-label="책장 관리 닫기">×</button></div>
     <p>파일을 선택해 등록하면 이 프로그램의 자료 폴더에 복사해 보관합니다. 기본 교재는 책장에 계속 표시됩니다.</p>
-    <div class="catalog-actions"><button id="catalogAddPdf" class="primary">PDF 등록</button><button id="catalogAddDirectory" class="text-button">폴더째 등록</button><button id="catalogRoot" class="text-button">맨 위 선택</button></div>
+    <div class="catalog-actions"><select id="importCategory" aria-label="등록할 책장"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="other">내 자료</option></select><button id="catalogAddPdf" class="primary">PDF 등록</button><button id="catalogAddDirectory" class="text-button">폴더째 등록</button><button id="catalogRoot" class="text-button">맨 위 선택</button></div>
     <input id="catalogFiles" type="file" accept=".pdf,application/pdf" multiple hidden><input id="catalogDirectory" type="file" webkitdirectory multiple hidden>
     <div class="catalog-folder"><input id="catalogNewFolder" placeholder="새 목차 / 폴더 이름" aria-label="새 목차 이름" maxlength="180"><button id="catalogAddFolder" class="text-button">목차 추가</button></div>
-    <div class="catalog-layout"><div id="catalogTree" class="catalog-tree" aria-label="내 자료 목차"></div><div class="catalog-editor"><label>이름<input id="catalogName" maxlength="180" aria-label="목차 항목 이름"></label><label>위치<select id="catalogParent" aria-label="목차 항목 위치"></select></label><button id="catalogSave" class="primary">변경 저장</button><div class="catalog-order"><button id="catalogUp" class="text-button">위로 ↑</button><button id="catalogDown" class="text-button">아래로 ↓</button><button id="catalogRemove" class="text-button">책장에서 제외</button></div></div></div>
+    <div class="catalog-layout"><div id="catalogTree" class="catalog-tree" aria-label="내 자료 목차"></div><div class="catalog-editor"><label>이름<input id="catalogName" maxlength="180" aria-label="목차 항목 이름"></label><label>책장<select id="catalogCategory"><option value="">자동 분류</option><option value="retail">유관사</option><option value="business">경영</option><option value="other">내 자료</option></select></label><label>위치<select id="catalogParent" aria-label="목차 항목 위치"></select></label><button id="catalogSave" class="primary">변경 저장</button><div class="catalog-order"><button id="catalogUp" class="text-button">위로 ↑</button><button id="catalogDown" class="text-button">아래로 ↓</button><button id="catalogRemove" class="text-button">책장에서 제외</button></div></div></div>
     <p id="libraryStatus" class="manager-status" role="status"></p><details><summary>제외한 항목 복원</summary><div id="catalogTrash"></div></details>
   </dialog>
   <dialog id="updateDialog" class="update-dialog" aria-labelledby="updateTitle"><div class="panel-heading"><strong id="updateTitle">프로그램 업데이트</strong><button id="updateClose" class="icon-button" aria-label="업데이트 닫기">×</button></div><p>현재 버전 <b id="updateCurrent"></b></p><p>GitHub · <span id="updateRepository">lykeion/PDF_view</span></p><p>프로그램 파일만 교체합니다. 등록한 PDF·목차·읽기 기록과 개인 설정은 유지됩니다.</p><p id="updateStatus" class="manager-status" role="status">업데이트 확인 중…</p><div class="catalog-actions"><button id="updateCheck" class="text-button">다시 확인</button><button id="updateInstall" class="primary" disabled>업데이트 후 다시 시작</button></div></dialog>

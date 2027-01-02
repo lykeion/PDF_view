@@ -15,7 +15,7 @@ export function validateCrop(sourceWidth, sourceHeight, crop = null) {
 
 export class DisplayRasterizer {
   constructor() {
-    this.worker = null; this.active = null; this.queue = []; this.nextId = 0; this.disposed = false;
+    this.idle=0;this.worker = null; this.active = null; this.queue = []; this.nextId = 0; this.disposed = false;
   }
   render(sourceCanvas, width, height, sharpness = 25, {density = 0, cleanup = 0, stroke = 0, crop = null, isCurrent = () => true, signal} = {}) {
     if (this.disposed || signal?.aborted || !isCurrent()) return Promise.reject(abortError());
@@ -39,7 +39,7 @@ export class DisplayRasterizer {
     job.done = true; job.signal?.removeEventListener('abort', job.abort);
     if (error) job.reject(error); else job.resolve(value);
   }
-  stopWorker() { this.worker?.terminate(); this.worker = null; }
+  stopWorker() { clearTimeout(this.idle);this.worker?.terminate(); this.worker = null; }
   cancel(job) {
     if (job.done) return;
     this.queue = this.queue.filter(item => item !== job);
@@ -49,7 +49,8 @@ export class DisplayRasterizer {
   async pump() {
     if (this.disposed || this.active) return;
     const job = this.queue.shift();
-    if (!job) return;
+    clearTimeout(this.idle);
+    if (!job) { if(this.worker)this.idle=setTimeout(()=>this.stopWorker(),5000);return; }
     if (job.signal?.aborted || !job.isCurrent()) { this.finish(job, null, abortError()); void this.pump(); return; }
     this.active = job;
     let bitmap;
@@ -64,8 +65,12 @@ export class DisplayRasterizer {
       // existing cached canvas, so additional full-size copies cannot pile up.
       // Copy only the selected source rectangle. The worker reads that region
       // at native resolution; pixels outside it never enter the filter.
-      bitmap = await createImageBitmap(job.sourceCanvas, region.x, region.y, region.width, region.height);
-      if (job.done || this.active !== job || job.signal?.aborted || !job.isCurrent()) { bitmap.close(); if (!job.done) this.cancel(job); return; }
+      // Scans already live in a CPU canvas. Transfer that crop directly, avoiding
+      // a second large bitmap and readback surface in the display worker.
+      const pixels=job.sourceCanvas.dataset?.scan==='true'
+        ?job.sourceCanvas.getContext('2d').getImageData(region.x,region.y,region.width,region.height):null;
+      if(!pixels)bitmap = await createImageBitmap(job.sourceCanvas, region.x, region.y, region.width, region.height);
+      if (job.done || this.active !== job || job.signal?.aborted || !job.isCurrent()) { bitmap?.close(); if (!job.done) this.cancel(job); return; }
       if (!this.worker) {
         const worker = this.worker = new Worker(new URL('./display-worker.mjs', import.meta.url), {type: 'module'});
         worker.onmessage = event => this.receive(event.data);
@@ -75,8 +80,8 @@ export class DisplayRasterizer {
           this.finish(failed, null, new Error('Display refinement failed.')); void this.pump();
         };
       }
-      this.worker.postMessage({id: job.id, bitmap, width: job.width, height: job.height, sharpness: job.sharpness,
-        density: job.density, cleanup: job.cleanup, stroke: job.stroke}, [bitmap]);
+      this.worker.postMessage({id: job.id, bitmap, pixels, width: job.width, height: job.height, sharpness: job.sharpness,
+        density: job.density, cleanup: job.cleanup, stroke: job.stroke}, [pixels?pixels.data.buffer:bitmap]);
     } catch (error) {
       bitmap?.close();
       if (this.active === job) this.active = null;

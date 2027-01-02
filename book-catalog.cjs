@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
+const category=value=>['retail','business','other'].includes(value)?value:'';
 const id=()=>crypto.randomBytes(12).toString('hex');
 const label=value=>{if(typeof value!=='string'||!value.trim()||value.length>180||/[\x00-\x1f\\/]/.test(value))throw new Error('이름은 1~180자로 입력하고 / 또는 \\ 문자는 제외해 주세요.');return value.trim();};
 function createCatalog(appRoot){
@@ -25,7 +26,7 @@ function createCatalog(appRoot){
    const name=label(command.name),target=parent(data,command.parent??null);
    if(target&&descendants(data,node.id).has(target))throw new Error('자기 자신 또는 하위 폴더로 이동할 수 없습니다.');
    const affected=descendants(data,node.id),oldDepth=depth(data,node.parent),extra=Math.max(1,...data.nodes.filter(n=>affected.has(n.id)).map(n=>depth(data,n.parent)-oldDepth+1));if(depth(data,target)+extra>24)throw new Error('폴더 깊이는 최대 24단계입니다.');
-   if(target!==node.parent){node.order=position(data,target);node.parent=target;}node.name=name;return node;
+   if(target!==node.parent){node.order=position(data,target);node.parent=target;}node.name=name;if(command.category!==undefined)node.category=category(command.category);return node;
   }
   if(command.action==='move'){const items=siblings(data,node.parent),index=items.findIndex(n=>n.id===node.id),next=index+(command.direction===-1?-1:1);if(next>=0&&next<items.length){[items[index],items[next]]=[items[next],items[index]];items.forEach((n,i)=>n.order=i+1);}return{moved:true};}
   throw new Error('지원하지 않는 편집 작업입니다.');
@@ -43,11 +44,11 @@ function createCatalog(appRoot){
     let parentId=parent(data,query.get('parent')||null);
     if(depth(data,parentId)+folders.length>24)throw new Error('폴더 깊이는 최대 24단계입니다.');
     for(const folder of folders){let entry=data.nodes.find(n=>!n.deleted&&n.kind==='folder'&&n.parent===parentId&&n.name===folder);if(!entry){entry={id:id(),kind:'folder',name:folder,parent:parentId,order:position(data,parentId)};data.nodes.push(entry);}parentId=entry.id;}
-    const node={id:fileId,kind:'file',name,parent:parentId,order:position(data,parentId),size,modified:Date.now()};data.nodes.push(node);return node;
+    const node={id:fileId,kind:'file',name,category:category(query.get('category')),parent:parentId,order:position(data,parentId),size,modified:Date.now()};data.nodes.push(node);return node;
    });
   }catch(error){await handle?.close().catch(()=>{});await Promise.all([temp,target].map(file=>fs.unlink(file).catch(()=>{})));throw error;}
  }
- async function library(){const data=await read(),files=[],folders=[];function walk(parentId,prefix,depth){if(depth>24)return;for(const node of siblings(data,parentId)){const relativePath=prefix+node.name;if(node.kind==='folder'){folders.push(relativePath);walk(node.id,relativePath+'/',depth+1);}else files.push({id:node.id,name:/\.pdf$/i.test(node.name)?node.name:node.name+'.pdf',relativePath:relativePath+( /\.pdf$/i.test(node.name)?'':'.pdf'),size:node.size,modified:node.modified,group:'내 자료',custom:true});}}walk(null,'',0);const byId=new Map(files.map(file=>[file.id,file]));function tree(parent,depth){if(depth>24)return[];return siblings(data,parent).map(node=>node.kind==='folder'?{kind:'folder',id:node.id,name:node.name,children:tree(node.id,depth+1)}:{kind:'file',file:byId.get(node.id)});}return{name:'내 자료',files,folders,tree:tree(null,0),custom:true};}
+ async function library(){const data=await read(),files=[],folders=[];function walk(parentId,prefix,depth,inherited=''){if(depth>24)return;for(const node of siblings(data,parentId)){const relativePath=prefix+node.name;if(node.kind==='folder'){folders.push(relativePath);walk(node.id,relativePath+'/',depth+1,node.category||inherited);}else files.push({id:node.id,name:/\.pdf$/i.test(node.name)?node.name:node.name+'.pdf',relativePath:relativePath+( /\.pdf$/i.test(node.name)?'':'.pdf'),category:node.category||inherited,size:node.size,modified:node.modified,group:'내 자료',custom:true});}}walk(null,'',0);const byId=new Map(files.map(file=>[file.id,file]));function tree(parent,depth){if(depth>24)return[];return siblings(data,parent).map(node=>node.kind==='folder'?{kind:'folder',id:node.id,name:node.name,children:tree(node.id,depth+1)}:{kind:'file',file:byId.get(node.id)});}return{name:'내 자료',files,folders,tree:tree(null,0),custom:true};}
  async function resolve(fileId){if(!/^[a-f0-9]{24}$/.test(fileId||''))return null;const data=await read();if(!data.nodes.some(n=>n.id===fileId&&n.kind==='file'&&!n.deleted))return null;const file=path.join(root,fileId+'.pdf');if((await fs.lstat(file)).isSymbolicLink())return null;return file;}
  const reply=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
  async function handler(req,res,url){

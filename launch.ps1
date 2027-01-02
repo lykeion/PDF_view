@@ -8,6 +8,15 @@ $viewerInstance = ([BitConverter]::ToString($rootHash.ComputeHash([Text.Encoding
 $rootHash.Dispose()
 
 function Get-ViewerState {
+    # Windows can spend seconds trying an unopened loopback socket. Check the
+    # OS listener table first. Never trust it to identify the owner of the port.
+    try {
+        $listening = $false
+        foreach ($endpoint in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
+            if ($endpoint.Port -eq 43187) { $listening = $true; break }
+        }
+        if (-not $listening) { return 'unavailable' }
+    } catch { }
     try {
         $response = Invoke-WebRequest -Uri "$viewerUrl/api/health" -UseBasicParsing -TimeoutSec 2
         $health = $response.Content | ConvertFrom-Json
@@ -24,8 +33,13 @@ try {
     if ($state -eq 'occupied') { throw 'Port 43187 belongs to another application. Close that application before starting this viewer.' }
     if ($state -ne 'ready') {
         $localNode = Join-Path $viewerRoot 'runtime\node.exe'
-        $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
-        $nodePath = if (Test-Path -LiteralPath $localNode -PathType Leaf) { $localNode } elseif ($nodeCommand) { $nodeCommand.Source } else { $null }
+        $nodePath = $null
+        if (Test-Path -LiteralPath $localNode -PathType Leaf) {
+            $nodePath = $localNode
+        } else {
+            $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+            if ($nodeCommand) { $nodePath = $nodeCommand.Source }
+        }
         if (-not $nodePath) {
             $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
             if (Test-Path -LiteralPath $bundledNode -PathType Leaf) { $nodePath = $bundledNode }
@@ -33,8 +47,8 @@ try {
         if (-not $nodePath) { throw 'Node.js could not be found. Install Node.js or restore the Codex bundled runtime.' }
         $viewerProcess = Start-Process -FilePath $nodePath -ArgumentList @('"' + $serverPath + '"') -WorkingDirectory $viewerRoot -WindowStyle Hidden -PassThru
         $ready = $false
-        for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            Start-Sleep -Milliseconds 200
+        for ($attempt = 0; $attempt -lt 34; $attempt++) {
+            if ($attempt -lt 4) { Start-Sleep -Milliseconds 45 } else { Start-Sleep -Milliseconds 200 }
             $state = Get-ViewerState
             if ($state -eq 'ready') { $ready = $true; break }
             if ($state -eq 'occupied') { throw 'Port 43187 belongs to another application. The viewer was not opened.' }

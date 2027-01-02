@@ -1,3 +1,4 @@
+import {splitGuide} from './management-split.mjs';
 import management from './management-links.mjs';
 import {retailOutline} from './retail-outline.mjs';
 
@@ -22,6 +23,7 @@ export function documentGuide(pdf,native,catalog){
     }
     return {outline:native,links,label:'경영학개론'};
   }
+  const split=splitGuide(pdf,native);if(split)return split;
   const book=retailOutline(pdf,catalog);
   if(!book)return {outline:native,links:[]};
   const {outline,links,sourceId,subject,part}=book;

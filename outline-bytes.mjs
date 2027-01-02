@@ -1,9 +1,10 @@
+import {splitWeights} from './management-split.mjs';
 import weights from './page-weights.mjs';
 
 // Use cumulative compressed bytes, sharing pages between sibling headings.
 // Descendants subdivide the parent's range, never a second copy of the page.
 export function outlineBytes(pdf,rows,bytes){
-  const sizes=weights[pdf.fingerprints?.[0]];
+  const sizes=weights[pdf.fingerprints?.[0]]||splitWeights(pdf,weights);
   const totals=[0];
   if(sizes?.length===pdf.numPages)for(const n of sizes)totals.push(totals.at(-1)+n);
   const total=bytes||totals.at(-1);

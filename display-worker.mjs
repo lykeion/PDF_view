@@ -148,13 +148,13 @@ export function resampleRgba(source, sourceWidth, sourceHeight, width, height, s
   if (sourceWidth === width && sourceHeight === height) output.set(source);
   else {
     const horizontal = contributors(sourceWidth, width), vertical = contributors(sourceHeight, height);
-    const rows = new Map();
+    const rows = new Map(),freeRows=[];
     // One reusable native-resolution row is enough; no second source image.
     const nativeRow = strokeAmount ? new Float32Array(sourceWidth * 3) : null;
     function rowAt(y) {
       if (rows.has(y)) return rows.get(y);
       if (nativeRow) reinforceStrokeRow(source, sourceWidth, sourceHeight, y, strokeAmount, nativeRow);
-      const row = new Float32Array(width * 3);
+      const row = freeRows.pop()||new Float32Array(width * 3);
       for (let x = 0; x < width; x++) {
         const {start, weights} = horizontal[x];
         let red = 0, green = 0, blue = 0;
@@ -180,7 +180,7 @@ export function resampleRgba(source, sourceWidth, sourceHeight, width, height, s
         output[offset] = clamp(accumulated[x * 3]); output[offset + 1] = clamp(accumulated[x * 3 + 1]); output[offset + 2] = clamp(accumulated[x * 3 + 2]); output[offset + 3] = 255;
       }
       const nextStart = vertical[y + 1]?.start ?? sourceHeight;
-      for (const row of rows.keys()) if (row < nextStart) rows.delete(row);
+      for (const row of rows.keys()) if (row < nextStart) {freeRows.push(rows.get(row));rows.delete(row);}
     }
   }
   // Tone changes precede the final, bounded acutance correction. The original
@@ -198,12 +198,15 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
     let surface;
     try {
       const started = performance.now();
-      surface = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = surface.getContext('2d', {alpha: false, willReadFrequently: true});
-      context.drawImage(bitmap, 0, 0);
-      let source = context.getImageData(0, 0, bitmap.width, bitmap.height);
-      const sourceWidth = bitmap.width, sourceHeight = bitmap.height;
-      bitmap.close(); surface.width = 0; surface.height = 0;
+      let source=event.data.pixels;
+      if(!source){
+        surface = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = surface.getContext('2d', {alpha: false, willReadFrequently: true});
+        context.drawImage(bitmap, 0, 0);
+        source = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        bitmap.close(); surface.width = 0; surface.height = 0;
+      }
+      const sourceWidth=source.width,sourceHeight=source.height;
       const strokeApplied = stroke > 0 && width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
       const pixels = resampleRgba(source.data, sourceWidth, sourceHeight, width, height, sharpness, {density, cleanup, stroke});
       source = null;
