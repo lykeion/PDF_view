@@ -597,7 +597,7 @@ const bookNav = (() => {
     open=Boolean(open && activePdf);
     $('shelfTab').setAttribute('aria-pressed',String(!open));
     $('outlineTab').setAttribute('aria-pressed',String(open));
-    for (const el of [$('library'),$('shelfSubjects'),$('librarySearch').parentElement,$('manageLibrary').parentElement]) el.hidden=open;
+    for (const el of [$('library'),$('librarySearch').parentElement,$('manageLibrary').parentElement]) el.hidden=open;
     pane.hidden=!open;
     if(open) markPage(true);else if(state.fileId)highlightFile(true);
   }
@@ -633,14 +633,14 @@ const bookNav = (() => {
     if(selected)selected.button.removeAttribute('aria-current');
     selected=next;next.button.setAttribute('aria-current','location');
     if(pane.hidden || search.value) return;
-    for(let p=next.parent;p;p=p.parent)expand(p,true);
+    if(!next.button.getClientRects().length)return;
     if(reveal) {
       const box=next.button.getBoundingClientRect(),scope=tree.getBoundingClientRect();
       if(box.top<scope.top||box.bottom>scope.bottom)tree.scrollTop+=box.top-scope.top-20;
     }
   }
   function build(item,parent,list,depth,labels) {
-    const row={parent,children:[],expanded:depth===0,terms:item.title.toLowerCase().replace(/\s+/g,'')};
+    const row={parent,children:[],expanded:false,terms:item.title.toLowerCase().replace(/\s+/g,'')};
     const entry=document.createElement('li'),line=document.createElement('div'),button=document.createElement('button');
     row.node=entry;row.button=button;row.dest=item.dest;
     row.link=item.practice||item.link||parent?.link;
@@ -1002,12 +1002,12 @@ function highlightFile(reveal=false) {
     button.classList.toggle('selected',selected);
     if(selected){
       button.setAttribute('aria-current','page');
-      if(reveal&&!$('library').hidden)button.scrollIntoView({block:'nearest'});
+      if(reveal&&!$('library').hidden&&button.closest('details')?.open)button.scrollIntoView({block:'nearest'});
     }else button.removeAttribute('aria-current');
   }
 }
 const subjects={retail:'유관사',business:'경영',ncs:'NCS',other:'내 자료'};
-let shelfFilter='all';
+const openSubjects=new Set();
 function fileSubject(file){
   if(file.category&&Object.hasOwn(subjects,file.category))return file.category;
   if(!file.custom){
@@ -1027,19 +1027,14 @@ function renderLibrary(){
   const library=$('library'),query=$('librarySearch').value.normalize('NFC').toLowerCase().trim();
   const books=Object.fromEntries(Object.keys(subjects).map(key=>[key,[]]));
   for(const group of state.library)for(const file of group.files)books[fileSubject(file)].push(file);
-  if(shelfFilter!=='all'&&!books[shelfFilter].length)shelfFilter='all';
-  for(const button of $('shelfSubjects').children){
-    const key=button.dataset.subject;
-    button.hidden=key!=='all'&&!books[key].length;
-    button.setAttribute('aria-pressed',String(key===shelfFilter));
-  }
   const frag=document.createDocumentFragment();
   for(const [key,entries] of Object.entries(books)){
-    if(shelfFilter!=='all'&&shelfFilter!==key)continue;
     const label=subjects[key];
     const files=entries.filter(file=>(label+' '+file.group+' '+file.relativePath+' '+file.name).normalize('NFC').toLowerCase().includes(query));
     if(!files.length)continue;
-    const section=document.createElement('section'),heading=document.createElement('h3');
+    const section=document.createElement('details'),heading=document.createElement('summary');
+    section.open=!!query||openSubjects.has(key);
+    if(!query)section.ontoggle=()=>{if(section.isConnected)section.open?openSubjects.add(key):openSubjects.delete(key);};
     section.dataset.key=label;section.className='shelf-group';
     heading.textContent=label+' · '+files.length+'권';
     const total=document.createElement('span');total.textContent=formatSize(files.reduce((n,f)=>n+f.size,0));
@@ -1066,11 +1061,6 @@ function renderLibrary(){
   }
   library.replaceChildren(frag);highlightFile();
 }
-$('shelfSubjects').onclick=e=>{
-  const key=e.target.closest('button')?.dataset.subject;
-  if(!key)return;
-  shelfFilter=key;$('librarySearch').value='';renderLibrary();$('library').scrollTop=0;
-};
 async function loadLibrary() {
   try { const response = await fetch('/api/library?compact=1'); if (!response.ok) throw new Error(); state.library = (await response.json()).groups; renderLibrary(); }
   catch { $('library').innerHTML = '<p class="muted">책장을 불러오지 못했습니다.<br>PDF 열기로 파일을 선택할 수 있어요.</p>'; }
