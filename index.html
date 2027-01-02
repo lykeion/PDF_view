@@ -14,6 +14,16 @@
   <div class="workspace">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-heading"><span>내 책장</span><button class="sidebar-open" id="openFile" title="PDF 열기 (Ctrl + O)"><span aria-hidden="true">＋</span> PDF 열기</button></div>
+      <div class="segmented book-tabs" id="bookTabs" aria-label="자료 탐색" hidden>
+        <button id="shelfTab" aria-pressed="true" aria-controls="library">책장</button>
+        <button id="outlineTab" aria-pressed="false" aria-controls="bookNav">문서 목차</button>
+      </div>
+      <nav id="bookNav" aria-label="현재 PDF 목차" hidden>
+        <div id="bookTitle"></div>
+        <label class="library-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="bookQuery" type="search" placeholder="목차 검색" aria-label="목차 검색"></label>
+        <p class="muted" id="noBookmark" hidden>일치하는 항목이 없습니다.</p>
+        <ul id="bookTree"></ul>
+      </nav>
       <label class="library-search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="librarySearch" type="search" placeholder="파일 찾기" aria-label="책장에서 파일 찾기"></label>
       <div class="sidebar-actions"><button id="manageLibrary" class="text-button">책장 관리</button><button id="showUpdate" class="text-button">업데이트</button></div>
       <div id="library" class="library"><p class="muted">책장을 불러오는 중…</p></div>

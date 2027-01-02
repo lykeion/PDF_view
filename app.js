@@ -297,7 +297,27 @@ function trimCache(protectedKeys = []) {
     pixels -= entry.pixels; entry.canvas.width = 0; entry.canvas.height = 0; state.cache.delete(key);
   }
 }
-async function getPage(number, documentId) {
+const pageReads = new Set();
+function getPage(number, documentId) {
+  const job=readViewerPage(number, documentId);
+  pageReads.add(job);
+  const remove=()=>pageReads.delete(job);
+  job.then(remove,remove);
+  return job;
+}
+async function finishPreviousBook(task) {
+  const reads=Array.from(pageReads);
+  pageReads.clear();
+  let timer;
+  try {
+    // PDF.js can stall termination if a scan's operator list is still streaming.
+    if(reads.length) await Promise.race([Promise.allSettled(reads),new Promise(r=>{timer=setTimeout(r,6000);})]);
+    await task.destroy();
+  } catch (error) {
+    if(error?.name!=='AbortError')console.warn('이전 PDF 정리',error);
+  } finally { clearTimeout(timer); }
+}
+async function readViewerPage(number, documentId) {
   const pdf = state.pdf;
   if (!pdf || documentId !== state.documentId) throw new Error('stale');
   let page = state.pages.get(number);
@@ -543,6 +563,160 @@ async function drawText(paper, page, layout, documentId, renderId) {
     if (!isCurrent(documentId, renderId)) layerElement.remove();
   } catch (error) { if (isCurrent(documentId, renderId)) console.debug('Text selection unavailable on this page', error.message); }
 }
+// Native PDF bookmarks stay with the book. Resolve individual destinations only
+// on demand so a long scan does not fetch hundreds of page dictionaries on open.
+const bookNav = (() => {
+  const tabs=$('bookTabs'), pane=$('bookNav'), tree=$('bookTree'), search=$('bookQuery');
+  let activePdf=null, rows=[], selected=null, navigation=0, byDestination=new Map();
+  function show(open) {
+    open=Boolean(open && rows.length);
+    $('shelfTab').setAttribute('aria-pressed',String(!open));
+    $('outlineTab').setAttribute('aria-pressed',String(open));
+    for (const el of [$('library'),$('librarySearch').parentElement,$('manageLibrary').parentElement]) el.hidden=open;
+    pane.hidden=!open;
+    if(open) markPage(true);
+  }
+  function clear() {
+    navigation++;activePdf=null;selected=null;rows=[];byDestination.clear();
+    search.value='';tabs.hidden=true;show(false);tree.replaceChildren();
+  }
+  const key = d => JSON.stringify(d);
+  function filter() {
+    const match=search.value.toLowerCase().replace(/\s+/g,'');
+    for (let i=rows.length-1;i>=0;i--) {
+      const r=rows[i];
+      r.node.hidden=!!match && !r.terms.includes(match) && !r.children.some(c=>!c.node.hidden);
+      if (r.toggle) expand(r,match ? !r.node.hidden : r.expanded,false);
+    }
+    $('noBookmark').hidden=rows.some(r=>!r.node.hidden);
+    if(!match)markPage(true);
+  }
+  function expand(row,on,save=true) {
+    row.list.hidden=!on;row.toggle.setAttribute('aria-expanded',String(on));
+    if(save)row.expanded=on;
+  }
+  function markPage(reveal=false) {
+    if (!activePdf || activePdf!==state.pdf || !rows.length) return;
+    const visible=spreadPages(state.page,activePdf.numPages,state.mode,state.cover);
+    let next=selected && visible.includes(selected.page) ? selected : null;
+    if (!next) {
+      for(const r of rows) if(r.page && r.page<=visible.at(-1) && (!next || r.page>=next.page))next=r;
+    }
+    if (!next || (next===selected && !reveal)) return;
+    if(selected)selected.button.removeAttribute('aria-current');
+    selected=next;next.button.setAttribute('aria-current','location');
+    if(pane.hidden || search.value) return;
+    for(let p=next.parent;p;p=p.parent)expand(p,true);
+    if(reveal) {
+      const box=next.button.getBoundingClientRect(),scope=tree.getBoundingClientRect();
+      if(box.top<scope.top||box.bottom>scope.bottom)tree.scrollTop+=box.top-scope.top-20;
+    }
+  }
+  function build(item,parent,list,depth,labels) {
+    const row={parent,children:[],expanded:depth===0,terms:item.title.toLowerCase().replace(/\s+/g,'')};
+    const entry=document.createElement('li'),line=document.createElement('div'),button=document.createElement('button');
+    row.node=entry;row.button=button;
+    const label=item.title.match(/ · (\d+)쪽$/);
+    const display=label ? item.title.slice(0,label.index):item.title;
+    line.className='book-line';line.style.setProperty('--level',String(Math.min(depth,3)));
+    entry.append(line);list.append(entry);rows.push(row);
+    if(parent)parent.children.push(row);
+    if(item.dest) {
+      byDestination.set(key(item.dest),row);
+      if (label && labels.has(label[1])) row.page=labels.get(label[1]);
+      else if (Array.isArray(item.dest) && Number.isInteger(item.dest[0])) row.page=item.dest[0]+1;
+      else if (!parent && rows.length===1 && labels.get('목차 1')===1)row.page=1;
+    }
+    if(item.items?.length) {
+      const toggle=document.createElement('button'),sub=document.createElement('ul');
+      row.toggle=toggle;row.list=sub;
+      toggle.className='book-chevron';toggle.setAttribute('aria-label',display+' 하위 목차');
+      toggle.onclick=()=>expand(row,sub.hidden);
+      line.append(toggle);entry.append(sub);expand(row,row.expanded);
+    }
+    button.className='book-jump';button.title=item.title;
+    const text=document.createElement('span');text.textContent=display;button.append(text);
+    if(label) {
+      const folio=document.createElement('span');folio.className='book-folio';folio.textContent=label[1];button.append(folio);
+    }
+    button.onclick=item.dest ? ()=>void jump(item.dest,row) : ()=>row.toggle?.click();
+    button.disabled=!item.dest&&!row.toggle;line.append(button);
+    for(const child of item.items||[])build(child,row,row.list,depth+1,labels);
+  }
+  async function load(pdf) {
+    try {
+      const outline=await pdf.getOutline();
+      if(pdf!==state.pdf||!outline?.length) return;
+      const labels=await pdf.getPageLabels().catch(()=>null);
+      if(pdf!==state.pdf) return;
+      activePdf=pdf;
+      const numbers=new Map((labels||[]).map((s,i)=>[s,i+1]));
+      const frag=document.createDocumentFragment();
+      for(const item of outline)build(item,null,frag,0,numbers);
+      tree.replaceChildren(frag);tabs.hidden=false;
+      $('bookTitle').textContent=state.name.replace(/\.pdf$/i,'');
+      $('noBookmark').hidden=true;
+      show(outline.some(item=>item.items?.length)&&!$('librarySearch').matches(':focus'));
+    } catch { if (pdf===state.pdf) clear(); }
+  }
+  async function jump(dest,row=byDestination.get(key(dest))) {
+    const pdf=state.pdf, token=++navigation;
+    try {
+      const target=typeof dest==='string' ? await pdf.getDestination(dest):dest;
+      if(!Array.isArray(target))throw new Error();
+      const n=(Number.isInteger(target[0])?target[0]:await pdf.getPageIndex(target[0]))+1;
+      if(token!==navigation||pdf!==state.pdf)return;
+      if(n<1||n>pdf.numPages||!Number.isInteger(n))throw new Error();
+      state.page=spreadStart(n,pdf.numPages,state.mode,state.cover);
+      if(row) {
+        selected?.button.removeAttribute('aria-current');selected=row;row.page=n;
+        markPage(true);
+      }
+      if(document.body.classList.contains('reading-focus') || innerWidth<=800)toggleSidebar(false);
+      wheelNavigation.reset(performance.now());
+      await renderCurrent({resetScroll:true});
+      if(token!==navigation||state.pdf!==pdf)return;
+      const paper=$('spread').querySelector('[data-page="'+n+'"]'),frame=paper?.querySelector('.page-content');
+      if (!frame) return;
+      const viewport=$('viewport'), area=viewport.getBoundingClientRect(), box=frame.getBoundingClientRect();
+      let top=0;
+      if(target[1]?.name==='XYZ'&&Number.isFinite(target[3])&&!Number(paper.dataset.rotation)) {
+        const page=state.pages.get(n),vp=viewportFor(page),crop=JSON.parse(paper.dataset.crop);
+        const y=vp.convertToViewportPoint(target[2]||0,target[3])[1]/vp.height;
+        top=box.height*Math.max(0,(y-crop.top)/(1-crop.top-crop.bottom));
+      }
+      if(viewport.scrollHeight>viewport.clientHeight+1)viewport.scrollTop+=box.top-area.top+top-10;
+      if(box.right>area.right||box.left<area.left)viewport.scrollLeft+=box.left-area.left-10;
+    } catch {if(pdf===state.pdf&&token===navigation)toast('이 목차의 이동 위치를 확인할 수 없습니다.');}
+  }
+  async function links(paper,page,layout,docId,renderId) {
+    try {
+      const items=await page.getAnnotations({intent:'display'});
+      if(!isCurrent(docId,renderId)||!paper.isConnected)return;
+      const vp=viewportFor(page),crop=layout.crop||noMargins;
+      const frame=paper.querySelector('.page-content');
+      if(!frame)return;
+      for(const a of items) {
+        if(a.subtype!=='Link'||!a.dest||a.url||!a.rect)continue;
+        const [x0,y0,x1,y1]=vp.convertToViewportRectangle(a.rect);
+        const rect=[(Math.min(x0,x1)/vp.width-crop.left)/(1-crop.left-crop.right),
+          (Math.min(y0,y1)/vp.height-crop.top)/(1-crop.top-crop.bottom),
+          Math.abs(x1-x0)/vp.width/(1-crop.left-crop.right),Math.abs(y1-y0)/vp.height/(1-crop.top-crop.bottom)];
+        if(!rect.every(Number.isFinite)||rect[0]+rect[2]<=0||rect[1]+rect[3]<=0||rect[0]>=1||rect[1]>=1)continue;
+        const btn=document.createElement('button');btn.className='doc-goto';
+        ['left','top','width','height'].forEach((k,i)=>btn.style[k]=(rect[i]*100)+'%');
+        btn.title=a.contentsObj?.str||byDestination.get(key(a.dest))?.button.title||'문서 안에서 이동';
+        btn.setAttribute('aria-label',btn.title);btn.onclick=()=>void jump(a.dest);frame.append(btn);
+      }
+    } catch { /* Malformed optional annotations must not block the page raster. */ }
+  }
+  $('shelfTab').onclick=()=>show(false);$('outlineTab').onclick=()=>show(true);
+  search.oninput=filter;
+  search.onkeydown=e=>{ if(e.key==='Enter')rows.find(r=>!r.node.hidden&&r.terms.includes(search.value.toLowerCase().replace(/\s+/g,'')))?.button.click(); };
+  document.addEventListener('reader-rendered',()=>markPage());
+  return {load,clear,links};
+})();
+
 function syncControls() {
   const total = state.pdf?.numPages || 0;
   $('singleMode').setAttribute('aria-pressed', state.mode === 'single');
@@ -600,6 +774,7 @@ async function renderCurrent({resetScroll = false, scrollEdge = 'top'} = {}) {
       drawRaster(papers[i], entry, layout.pages[i]);
       displayViews.set(papers[i],{paper:papers[i],entry,layout:layout.pages[i],documentId,renderId});
       void drawText(papers[i], page, layout.pages[i], documentId, renderId);
+      void bookNav.links(papers[i],page,layout.pages[i],documentId,renderId);
       return entry;
     }));
     if (!isCurrent(documentId, renderId)) return;
@@ -645,6 +820,7 @@ async function openPdf(source, name, key, fileId = '') {
   clearTimeout(toastTimer); $('toast').hidden = true;
   savePosition(); const documentId = ++state.documentId; ++state.renderId; cancelRenders();
   const history = readHistory(), viewing = savedViewing(history, key);
+  bookNav.clear();
   const oldTask = state.loadingTask; state.loadingTask = null; state.pdf = null; state.pages.clear(); clearCache();
   if ($('passwordDialog').open) $('passwordDialog').close(); state.pendingPassword = null;
   state.key = key; state.name = name; state.fileId = fileId; state.rotation = 0; state.zoom = viewing.zoom; state.fit = viewing.fit;
@@ -653,7 +829,7 @@ async function openPdf(source, name, key, fileId = '') {
   $('loadingText').textContent = '문서를 여는 중…'; $('loading').hidden = false;
   syncControls(); highlightFile(true);
   try {
-    if (oldTask) await oldTask.destroy();
+    if (oldTask) void finishPreviousBook(oldTask);
     const options = typeof source === 'function' ? await source() : source;
     if (documentId !== state.documentId) return;
     const task = pdfjs.getDocument({...options, cMapUrl: './vendor/cmaps/', cMapPacked: true,
@@ -677,6 +853,7 @@ async function openPdf(source, name, key, fileId = '') {
     state.page = spreadStart(history[key]?.page || 1, pdf.numPages, state.mode, state.cover);
     await renderCurrent({resetScroll: true});
     if (documentId !== state.documentId) return false;
+    void bookNav.load(pdf);
     if (fileId) rememberDocument({type: 'library', id: fileId, name});
     return true;
   } catch (error) {
