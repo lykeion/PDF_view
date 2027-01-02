@@ -37,7 +37,7 @@ async function realDirectory(dir) {
   try { const s=await fsp.lstat(dir);return s.isDirectory()&&!s.isSymbolicLink(); }
   catch { return false; }
 }
-const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs','management-split.mjs','scan-reader.mjs','scan-index.mjs', 'handoff.html', 'handoff.js']);
+const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs','management-split.mjs','scan-reader.mjs','scan-index.mjs', 'handoff.html', 'handoff.js']);
 STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');STATIC_FILES.add('viewer-session.mjs');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',

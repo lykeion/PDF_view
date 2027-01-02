@@ -88,6 +88,21 @@ main{flex:1;min-width:0;min-height:0;position:relative}
 .color-quick select{height:32px;width:130px;padding-left:10px;border-color:#cbd4c7;border-radius:7px;background:#fff;box-shadow:0 1px 2px #263a2810;cursor:pointer}
 .more-toggle{font-size:24px;line-height:1}.reader-tools-handle,#exitReading{display:none}
 
+.reader-stage{position:relative;display:flex;min-height:0;flex:1}
+.reader-stage .viewport{min-width:0}
+.viewport.can-pan:not(.select-text),.viewport.can-pan:not(.select-text) .textLayer :is(span,br){cursor:grab}
+.viewport.panning,.viewport.panning *{cursor:grabbing!important;user-select:none!important}
+.edge-turn{position:absolute;top:50%;transform:translateY(-50%);z-index:4;display:grid;place-items:center;width:34px;height:54px;padding:0;border:1px solid var(--line);border-radius:17px;color:var(--ink);background:var(--paper);box-shadow:0 2px 7px #13281b16;opacity:.62;transition:opacity .14s,background-color .14s,box-shadow .14s}
+.edge-turn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#edgePrev{left:10px}
+#edgeNext{right:12px}
+.edge-turn:disabled{opacity:.2;pointer-events:none}
+.edge-turn:enabled:is(:hover,:focus-visible){opacity:1;border-color:#86a48c;box-shadow:0 2px 9px #1a32232b;filter:none}
+.edge-turn:enabled:active{background:var(--green);color:white}
+.panning~.edge-turn{opacity:.15;pointer-events:none}
+.gpt-selecting .edge-turn{display:none}
+@media(max-width:800px){.edge-turn{width:30px;height:48px}#edgePrev{left:4px}#edgeNext{right:9px}}
+@media(prefers-reduced-motion:reduce){.edge-turn{transition:none}}
 .viewport{position:relative;overflow:auto;flex:1;min-height:0;background:var(--canvas);padding:18px 20px;scrollbar-color:#b9c3b0 transparent;scrollbar-width:thin;overscroll-behavior:contain;--page-gap:20px}
 .spread{display:flex;gap:var(--page-gap);align-items:flex-start;width:max-content;min-height:100%;margin:0 auto;position:relative}
 .paper{background:white;flex-shrink:0;position:relative;box-shadow:0 3px 15px #3041251c;overflow:visible;border-radius:1px}.paper canvas{position:absolute;display:block}.page-content{position:absolute;overflow:hidden}

@@ -60,7 +60,11 @@
             </div>
           </div>
         </div>
-        <div id="viewport" class="viewport" tabindex="0" aria-label="PDF 읽기 영역"><div id="spread" class="spread"></div><div id="loading" class="loading" hidden><span></span><span id="loadingText">페이지를 준비하고 있어요</span></div></div>
+        <div class="reader-stage">
+          <div id="viewport" class="viewport" tabindex="0" aria-label="PDF 읽기 영역"><div id="spread" class="spread"></div><div id="loading" class="loading" hidden><span></span><span id="loadingText">페이지를 준비하고 있어요</span></div></div>
+          <button id="edgePrev" class="edge-turn" type="button" disabled title="이전 쪽 (←)" aria-label="이전 쪽" aria-controls="viewport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button id="edgeNext" class="edge-turn" type="button" disabled title="다음 쪽 (→)" aria-label="다음 쪽" aria-controls="viewport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
         <section id="fitPanel" class="reader-panel fit-panel" aria-label="여백과 페이지 크기" hidden>
           <div class="panel-heading"><strong>여백과 페이지 크기</strong><button id="fitClose" class="icon-button" aria-label="여백 설정 닫기">×</button></div>
           <label class="size-row" for="normalize"><span>페이지 크기</span><select id="normalize" aria-label="페이지 크기 보정" title="두 페이지의 크기 정렬"><option value="frame">같은 크기</option><option value="height">같은 높이</option><option value="original">원본 비율</option></select></label>
@@ -174,7 +178,7 @@
       </details>
     </section>
   </dialog>
-  <dialog id="helpDialog"><form method="dialog"><button class="dialog-close" aria-label="닫기">×</button></form><h2>키보드와 스크롤</h2><dl><dt>마우스 휠</dt><dd>문서 안에서 스크롤</dd><dt>페이지 끝에서 다시 휠</dt><dd>이전 / 다음 쪽</dd><dt>← / → · Page Up / Down</dt><dd>이전 / 다음 쪽</dd><dt>Home / End</dt><dd>첫 쪽 / 마지막 쪽</dd><dt>Ctrl + 마우스 휠</dt><dd>한 틱마다 1%p 조정</dd><dt>+ / −</dt><dd>10%p 확대 / 축소</dd><dt>0</dt><dd>화면에 맞추기</dd><dt>F11 / F · Esc</dt><dd>PDF 전체보기 · 일반 창 복원</dd><dt>R</dt><dd>회전</dd><dt>Ctrl + O</dt><dd>PDF 열기</dd></dl><p>스크롤 중 페이지의 위·아래 끝에 닿으면 먼저 멈춥니다.<br>휠 입력을 잠깐 쉬었다가 같은 방향으로 다시 움직이면 쪽을 넘깁니다.</p><p>확대 배율 100%는 화면 맞춤 기준입니다.<br>원본 스캔 해상도를 살려 표시하며, 작은 화면에 맞출 때는 축소 보간됩니다.</p></dialog>
+  <dialog id="helpDialog"><form method="dialog"><button class="dialog-close" aria-label="닫기">×</button></form><h2>키보드와 스크롤</h2><dl><dt>마우스 휠</dt><dd>현재 쪽 위아래로 스크롤</dd><dt>마우스 왼쪽 드래그</dt><dd>확대한 화면 상하좌우 이동</dd><dt>Alt + 드래그</dt><dd>텍스트 선택</dd><dt>← / → · Page Up / Down</dt><dd>이전 / 다음 쪽</dd><dt>Home / End</dt><dd>첫 쪽 / 마지막 쪽</dd><dt>Ctrl + 마우스 휠</dt><dd>한 틱마다 1%p 조정</dd><dt>+ / −</dt><dd>10%p 확대 / 축소</dd><dt>0</dt><dd>화면에 맞추기</dd><dt>F11 / F · Esc</dt><dd>PDF 전체보기 · 일반 창 복원</dd><dt>R</dt><dd>회전</dd><dt>Ctrl + O</dt><dd>PDF 열기</dd></dl><p>페이지는 본문 양옆의 화살표나 상단 페이지 이동 도구로 넘길 수 있습니다.</p><p>확대 배율 100%는 화면 맞춤 기준입니다.<br>원본 스캔 해상도를 살려 표시하며, 작은 화면에 맞출 때는 축소 보간됩니다.</p></dialog>
   <dialog id="passwordDialog"><form id="passwordForm"><h2>암호가 필요한 PDF</h2><p id="passwordMessage">문서 암호를 입력하세요.</p><input id="passwordInput" type="password" autocomplete="off" aria-label="PDF 암호" required><div class="dialog-actions"><button id="passwordCancel" type="button" class="text-button">취소</button><button class="primary" type="submit">열기</button></div></form></dialog>
   <script type="module" src="app.js"></script>
 </body>

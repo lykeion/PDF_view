@@ -7,7 +7,6 @@ let pdfjs;
 import {spreadStart, spreadPages, calculateViewportLayout} from './layout.mjs';
 import {DisplayRasterizer} from './display-raster.mjs';
 import {detectPageMargins, resolveMargins} from './margin-crop.mjs';
-import {WheelPageNavigator} from './wheel-navigation.mjs';
 import {initGptQuestion} from './gpt-question.mjs';
 import {initLibraryManager} from './library-manager.mjs';
 import {initUpdateClient} from './update-client.mjs';
@@ -19,7 +18,6 @@ async function loadEngine(){
   }
 }
 const $ = id => document.getElementById(id);
-const wheelNavigation = new WheelPageNavigator();
 let readerWindowTitle = 'PDF 뷰어', nativeTitlePending = false;
 function setDocumentTitle(name = '') {
   readerWindowTitle = name ? `${name} — PDF 뷰어` : 'PDF 뷰어';
@@ -159,7 +157,6 @@ function setReadingControl(key,value) {
   try { localStorage.setItem('naranhi-reading-controls',JSON.stringify(readingControls)); } catch {}
   if (key.startsWith('crop') || key.startsWith('trim')) {
     if (!state.pdf) return;
-    wheelNavigation.reset(performance.now());
     cancelRenders(); ++state.renderId; $('spread').setAttribute('aria-busy','true');
     state.renderTimer = setTimeout(() => renderCurrent({resetScroll:true}),120);
   } else { ++refinementRevision; scheduleRefinement(); }
@@ -824,7 +821,6 @@ const bookNav = (() => {
         markPage(true);
       }
       if(!keepSidebar&&(document.body.classList.contains('reading-focus') || innerWidth<=800))toggleSidebar(false);
-      wheelNavigation.reset(performance.now());
       if(alreadyVisible){
         syncPractice();$('viewport').scrollTo({top:0,left:0,behavior:'instant'});
       }else{
@@ -896,8 +892,8 @@ function syncControls() {
   const pageIndicator = total ? `${nums.join('–')} / ${total}` : '문서 여는 중';
   if ($('readingPage').textContent !== pageIndicator) $('readingPage').textContent = pageIndicator;
   $('readingPage').setAttribute('aria-label', total ? `전체 ${total}페이지 중 ${nums.join('–')}페이지` : pageIndicator);
-  $('previous').disabled = !total || state.page === 1;
-  $('next').disabled = !total || nums.at(-1) >= total;
+  $('edgePrev').disabled = $('previous').disabled = !total || state.page === 1;
+  $('edgeNext').disabled = $('next').disabled = !total || nums.at(-1) >= total;
   $('zoomValue').value = Math.round(state.zoom * 100);
   $('fitPage').classList.toggle('active', state.fit === 'page' && state.zoom === 1);
   $('fitWidth').classList.toggle('active', state.fit === 'width' && state.zoom === 1);
@@ -905,7 +901,7 @@ function syncControls() {
   $('fitWidth').setAttribute('aria-pressed',String(state.fit === 'width' && state.zoom === 1));
   syncPractice();
 }
-async function renderCurrent({resetScroll = false, scrollEdge = 'top'} = {}) {
+async function renderCurrent({resetScroll = false} = {}) {
   if (!state.pdf) return;
   cancelRenders(); const documentId = state.documentId, renderId = ++state.renderId;
   const startTime = performance.now();
@@ -938,7 +934,7 @@ async function renderCurrent({resetScroll = false, scrollEdge = 'top'} = {}) {
       $('spread').style.gap = `${layout.gap}px`;
       $('spread').style.minHeight = `${layout.height}px`;
       $('spread').inert=false;
-      if (resetScroll) $('viewport').scrollTo({top: scrollEdge === 'bottom' ? $('viewport').scrollHeight : 0, left: 0, behavior:'instant'});
+      if (resetScroll) $('viewport').scrollTo({top: 0, left: 0, behavior:'instant'});
       alignSpreadToPixels();
     }
     if(!hold)present();
@@ -1014,7 +1010,7 @@ document.addEventListener('visibilitychange',()=>{
 
 async function openPdf(source, name, key, fileId = '', fileBytes=0,localFile=null,selection={}) {
   closePracticeMenu();
-  closeReaderPanels(); wheelNavigation.reset(performance.now());
+  closeReaderPanels();
   clearTimeout(toastTimer); $('toast').hidden = true;
   savePosition(); const documentId = ++state.documentId; ++state.renderId; cancelRenders();
   const history = readHistory(), viewing = savedViewing(history, key);
@@ -1031,6 +1027,7 @@ async function openPdf(source, name, key, fileId = '', fileBytes=0,localFile=nul
   setDocumentTitle(name);
   $('loadingText').textContent = '문서를 여는 중…'; $('loading').hidden = false;
   if(!hold)syncControls();
+  else $('edgePrev').disabled=$('edgeNext').disabled=$('previous').disabled=$('next').disabled=true;
   highlightFile();
   try {
     if (oldTask) void finishPreviousBook(oldTask);
@@ -1183,9 +1180,8 @@ async function restoreLastDocument() {
     }
   } catch { if (!startupCancelled) toast('마지막 문서를 자동으로 열지 못했습니다. PDF를 다시 선택해 주세요.'); }
 }
-function navigate(direction, {wheel = false} = {}) {
+function navigate(direction) {
   if (!state.pdf) return;
-  if (!wheel) wheelNavigation.reset(performance.now());
   const numbers = spreadPages(state.page, state.pdf.numPages, state.mode, state.cover);
   const target = direction > 0 ? numbers.at(-1) + 1 : state.page - 1;
   if (target < 1 || target > state.pdf.numPages) return;
@@ -1193,11 +1189,10 @@ function navigate(direction, {wheel = false} = {}) {
   // Coalesce rapid key repeats before decoding scans the reader has already skipped.
   cancelRenders(); ++state.renderId; syncControls();
   $('spread').setAttribute('aria-busy', 'true');
-  state.renderTimer = setTimeout(() => renderCurrent({resetScroll: true,scrollEdge:wheel && direction < 0 ? 'bottom' : 'top'}), 40);
+  state.renderTimer = setTimeout(() => renderCurrent({resetScroll: true}), 40);
 }
 function setZoom(value, immediate = false) {
   if (!state.pdf || !Number.isFinite(Number(value))) return;
-  wheelNavigation.reset(performance.now());
   state.zoom = Math.min(4, Math.max(.25, Math.round(Number(value) * 100) / 100)); syncControls();
   savePosition();
   cancelRenders(); ++state.renderId;
@@ -1228,7 +1223,7 @@ async function toggleFullscreen() {
   if (document.body.classList.contains('reading-focus') && (document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches)) leaveReading(); else enterReading();
 }
 function enterReading({requestFullscreen = true} = {}) {
-  closeReaderPanels(); wheelNavigation.reset(performance.now());
+  closeReaderPanels();
   document.body.classList.add('reading-focus'); document.body.classList.remove('tools-visible');
   updateReadingClock();
   $('readerTools').setAttribute('aria-expanded', 'false'); toggleSidebar(false);
@@ -1272,7 +1267,7 @@ function leaveReading() {
   document.body.classList.remove('reading-focus', 'tools-visible'); toggleSidebar(true);
   clearTimeout(clockTimer);
   closePracticeMenu();
-  closeReaderPanels(); wheelNavigation.reset(performance.now());
+  closeReaderPanels();
   // Exit the web fullscreen layer first, then Chrome's startup fullscreen layer.
   // The helper only targets the nonce-marked window in this viewer's profile.
   const exit = document.fullscreenElement ? document.exitFullscreen().catch(() => {}) : Promise.resolve();
@@ -1318,32 +1313,66 @@ $('practiceToggle').onclick = togglePracticeMenu;
 $('practiceClose').onclick = closePracticeMenu;
 document.addEventListener('pointerdown', event => { if (!$('practiceDock').contains(event.target)) closePracticeMenu(); });
 
-$('singleMode').onclick = () => { wheelNavigation.reset(performance.now()); state.mode = 'single'; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
-$('spreadMode').onclick = () => { wheelNavigation.reset(performance.now()); state.mode = 'spread'; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
-$('normalize').onchange = event => { wheelNavigation.reset(performance.now()); state.normalize = event.target.value; saveViewingSettings(); void renderCurrent(); };
-$('cover').onchange = event => { wheelNavigation.reset(performance.now()); state.cover = event.target.checked; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
-$('previous').onclick = () => navigate(-1); $('next').onclick = () => navigate(1);
-$('pageNumber').onchange = event => { if (!state.pdf) return; wheelNavigation.reset(performance.now()); state.page = spreadStart(event.target.value, state.pdf.numPages, state.mode, state.cover); void renderCurrent({resetScroll: true}); };
+$('singleMode').onclick = () => { state.mode = 'single'; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
+$('spreadMode').onclick = () => { state.mode = 'spread'; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
+$('normalize').onchange = event => { state.normalize = event.target.value; saveViewingSettings(); void renderCurrent(); };
+$('cover').onchange = event => { state.cover = event.target.checked; saveViewingSettings(); void renderCurrent({resetScroll: true}); };
+$('edgePrev').onclick = $('previous').onclick = () => navigate(-1);
+$('edgeNext').onclick = $('next').onclick = () => navigate(1);
+$('pageNumber').onchange = event => { if (!state.pdf) return; state.page = spreadStart(event.target.value, state.pdf.numPages, state.mode, state.cover); void renderCurrent({resetScroll: true}); };
+// A focused number input can also step on wheel in Chromium.
+$('pageNumber').addEventListener('wheel',event=>event.preventDefault(),{passive:false});
 $('pageNumber').onkeydown = event => { if (event.key === 'Enter') event.target.blur(); };
 $('zoomValue').onchange = event => setZoom(Number(event.target.value) / 100);
 $('zoomValue').onkeydown = event => { if (event.key === 'Enter') event.target.blur(); };
 $('fitPage').onclick = () => { state.fit = 'page'; setZoom(1, true); };
 $('fitWidth').onclick = () => { state.fit = 'width'; setZoom(1, true); };
-$('rotate').onclick = () => { wheelNavigation.reset(performance.now()); state.rotation = (state.rotation + 90) % 360; state.reference = {width: state.reference.height, height: state.reference.width}; void renderCurrent({resetScroll: true}); };
+$('rotate').onclick = () => { state.rotation = (state.rotation + 90) % 360; state.reference = {width: state.reference.height, height: state.reference.width}; void renderCurrent({resetScroll: true}); };
 $('fullscreen').onclick = toggleFullscreen; $('help').onclick = () => { closeReaderPanels(); $('helpDialog').showModal(); };
-$('viewport').addEventListener('wheel', event => {
-  if (!state.pdf || !event.deltaY || $('helpDialog').open || $('passwordDialog').open) return;
-  if (event.ctrlKey || event.metaKey) return;
-  const viewport = $('viewport'), maxScroll = Math.max(0,viewport.scrollHeight - viewport.clientHeight);
-  const busy = $('spread').getAttribute('aria-busy') === 'true';
-  const numbers = spreadPages(state.page,state.pdf.numPages,state.mode,state.cover);
-  const direction = wheelNavigation.consume({time:performance.now(),deltaY:event.deltaY,deltaX:event.deltaX,deltaMode:event.deltaMode,
-    top:viewport.scrollTop,maxScroll,canNext:numbers.at(-1) < state.pdf.numPages,canPrevious:state.page > 1,busy,shiftKey:event.shiftKey});
-  const vertical = !event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX);
-  const atEdge = event.deltaY > 0 ? viewport.scrollTop >= maxScroll - 1 : viewport.scrollTop <= 1;
-  if (vertical && (direction || busy || atEdge || wheelNavigation.blocksScroll)) event.preventDefault();
-  if (direction) navigate(direction,{wheel:true});
-}, {passive: false});
+// Keep native scrolling and use pointer capture only while dragging a zoomed document.
+function initReaderPan(viewport) {
+  let drag=null;
+  const canPan=()=>viewport.scrollWidth>viewport.clientWidth||viewport.scrollHeight>viewport.clientHeight;
+  function stop(event) {
+    if(!drag||(event?.pointerId!=null&&event.pointerId!==drag.id))return;
+    const {id}=drag;
+    drag=null;
+    viewport.classList.remove('panning');
+    if(viewport.hasPointerCapture(id))viewport.releasePointerCapture(id);
+  }
+  const measure=new ResizeObserver(()=>{
+    viewport.classList.toggle('can-pan',canPan());
+  });
+  measure.observe(viewport);
+  measure.observe($('spread'));
+  viewport.addEventListener('pointerdown',event=>{
+    if(!state.pdf||drag||event.defaultPrevented||event.pointerType!=='mouse'||event.button!==0||
+      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||document.body.classList.contains('gpt-selecting')||
+      event.target.closest('button,a,input,textarea,select,[contenteditable]')||!canPan())return;
+    const box=viewport.getBoundingClientRect();
+    if(event.clientX>=box.left+viewport.clientWidth||event.clientY>=box.top+viewport.clientHeight)return;
+    event.preventDefault();
+    const selection=window.getSelection();
+    if(selection&&!selection.isCollapsed&&viewport.contains(selection.anchorNode))selection.removeAllRanges();
+    viewport.focus({preventScroll:true});
+    viewport.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY};
+    viewport.classList.add('panning');
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    if(!(event.buttons&1))return stop(event);
+    viewport.scrollBy({left:drag.x-event.clientX,top:drag.y-event.clientY,behavior:'instant'});
+    drag.x=event.clientX;drag.y=event.clientY;
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(type,stop);
+  for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+    if(event.key==='Alt')viewport.classList.toggle('select-text',event.altKey);
+  });
+  window.addEventListener('blur',()=>{stop();viewport.classList.remove('select-text');});
+  document.addEventListener('reader-rendered',stop);
+}
+initReaderPan($('viewport'));
 // Keep Ctrl-wheel a 1% PDF adjustment over the tools as well; never let Chrome
 // zoom the whole interface while the reader is open.
 window.addEventListener('wheel', event => {
@@ -1370,7 +1399,7 @@ window.addEventListener('keydown', event => {
   if (event.target.matches('input,select,textarea') || event.ctrlKey || event.metaKey || event.altKey || !state.pdf) return;
   if (['ArrowLeft','PageUp'].includes(event.key)) { event.preventDefault(); navigate(-1); }
   else if (['ArrowRight','PageDown'].includes(event.key)) { event.preventDefault(); navigate(1); }
-  else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); wheelNavigation.reset(performance.now()); state.page = event.key === 'Home' ? 1 : state.pdf.numPages; void renderCurrent({resetScroll: true}); }
+  else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); state.page = event.key === 'Home' ? 1 : state.pdf.numPages; void renderCurrent({resetScroll: true}); }
   else if (['+', '='].includes(event.key)) { event.preventDefault(); setZoom(state.zoom + .1); }
   else if (event.key === '-') { event.preventDefault(); setZoom(state.zoom - .1); }
   else if (event.key === '0') $('fitPage').click();
