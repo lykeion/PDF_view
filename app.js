@@ -1,4 +1,6 @@
 import './viewer-session.mjs';
+import {outlineBytes} from './outline-bytes.mjs';
+import {documentGuide,visiblePractice} from './practice-routes.mjs';
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {spreadStart, spreadPages, calculateViewportLayout} from './layout.mjs';
 import {DisplayRasterizer} from './display-raster.mjs';
@@ -156,16 +158,14 @@ function setReadingControl(key,value) {
   } else { ++refinementRevision; scheduleRefinement(); }
 }
 const pageQuality = new WeakMap();
-const treeOpen = new Map();
-let libraryQuery = '';
 let documentStore;
 let localSaveQueue = Promise.resolve();
 let startupCancelled = false;
 let practiceCatalog = [];
 function closePracticeMenu() { $('practicePopover').hidden = true; $('practiceToggle').setAttribute('aria-expanded', 'false'); }
 let practiceOpening = false;
-$('practiceDock').addEventListener('click', async event => {
-  const link = event.target.closest('a[href]');
+document.addEventListener('click', async event => {
+  const link = event.target.closest('#practiceDock a[href], #bookNav a.practice-link');
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (practiceOpening) return;
@@ -180,35 +180,45 @@ $('practiceDock').addEventListener('click', async event => {
     toast('앱으로 열지 못해 브라우저로 연결했습니다. 열리지 않으면 Ctrl 키를 누른 채 링크를 클릭해 주세요.');
   } finally { practiceOpening = false; }
 });
-function togglePracticeMenu() { const open = $('practicePopover').hidden; $('practicePopover').hidden = !open; $('practiceToggle').setAttribute('aria-expanded', String(open)); }
-function syncPractice() {
-  const files = state.library.flatMap(group => group.files);
-  const source = files.find(file => !file.custom && (file.id === state.fileId || (!state.fileId && state.key.startsWith(`local:${file.name}:${file.size}:`))));
-  $('practiceDock').hidden = !state.pdf || !source;
-  if (!state.pdf || !source) { closePracticeMenu(); return; }
-  const entry = practiceCatalog.find(file => file.group === source.group && file.relativePath === source.relativePath);
-  const visiblePages = spreadPages(state.page, state.pdf.numPages, state.mode, state.cover);
-  const active = entry?.links.filter(link => link.kind === 'chapter' && visiblePages.some(page => page >= link.pageStart && page <= link.pageEnd)) || [];
-  const direct = active.length === 1 ? active[0] : null;
-  const anchor = $('currentPractice');
-  anchor.textContent = entry ? (direct ? '기출 풀기 ↗' : '장별 기출') : '레일노트 ↗';
-  anchor.title = direct ? direct.label : entry ? '이 교재의 장별 기출 선택' : '유통관리사 문제 전체 — 회차는 레일노트에서 선택';
-  if (direct || !entry) anchor.href = direct?.url || 'https://railnote.web.app/?exam=distribution-2';
-  else anchor.removeAttribute('href');
-  anchor.tabIndex = 0;
-  if (anchor.hasAttribute('href')) anchor.removeAttribute('role'); else anchor.setAttribute('role', 'button');
-  anchor.onkeydown = event => { if (!anchor.hasAttribute('href') && ['Enter', ' '].includes(event.key)) { event.preventDefault(); togglePracticeMenu(); } };
-  anchor.onclick = event => { if (entry && !direct) { event.preventDefault(); togglePracticeMenu(); } else closePracticeMenu(); };
-  $('practiceToggle').hidden = !entry;
-  $('practiceTitle').textContent = entry?.label || '유통관리사 기출';
-  $('practiceLinks').replaceChildren();
-  for (const link of entry?.links || []) {
-    const item = document.createElement('a'); item.href = link.url; item.target = '_blank'; item.rel = 'noopener noreferrer';
-    item.textContent = link.label + ' ↗'; item.classList.toggle('current', active.includes(link));
-    if (active.includes(link)) item.setAttribute('aria-current', 'true');
-    item.onclick = closePracticeMenu; $('practiceLinks').append(item);
+function togglePracticeMenu() { const open = $('practicePopover').hidden; $('practicePopover').hidden = !open; $('practiceToggle').setAttribute('aria-expanded', String(open)); if(open)$('practiceLinks').querySelector('.current')?.scrollIntoView({block:'nearest'}); }
+let guide=null,chosenRange=null;
+function practiceAnchor(link,caption){
+  const a=document.createElement('a');
+  a.className='practice-link';
+  a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';
+  a.title=link.label+' · 레일노트 문제 풀기';
+  a.setAttribute('aria-label',a.title);a.textContent=caption;
+  return a;
+}
+function syncPractice(){
+  const dock=$('practiceDock');
+  dock.hidden=!state.pdf||!guide?.links.length;
+  if(dock.hidden){closePracticeMenu();return;}
+  const pages=spreadPages(state.page,state.pdf.numPages,state.mode,state.cover);
+  if(chosenRange&&!pages.includes(chosenRange.page))chosenRange=null;
+  const active=chosenRange?[chosenRange.link]:visiblePractice(guide,pages);
+  const direct=active.length===1?active[0]:null;
+  const anchor=$('currentPractice');
+  anchor.textContent=direct?(direct.kind==='part'?'편 전체 문제 ↗':direct.kind==='chapter'?'장 문제 풀기 ↗':'문제 풀기 ↗'):'문제 선택';
+  anchor.title=direct?direct.label+' · 레일노트 문제 풀기':'이 교재의 레일노트 문제 선택';
+  if(direct){anchor.href=direct.url;anchor.removeAttribute('role');}
+  else{anchor.removeAttribute('href');anchor.setAttribute('role','button');}
+  anchor.tabIndex=0;
+  anchor.onkeydown=e=>{if(!direct&&['Enter',' '].includes(e.key)){e.preventDefault();togglePracticeMenu();}};
+  anchor.onclick=e=>{if(!direct){e.preventDefault();togglePracticeMenu();}else closePracticeMenu();};
+  $('practiceToggle').hidden=guide.links.length===1;
+  $('practiceTitle').textContent=guide.label||state.name.replace(/\.pdf$/i,'');
+  if($('practiceLinks').childElementCount!==guide.links.length){
+    $('practiceLinks').replaceChildren(...guide.links.map(link=>{
+      const a=practiceAnchor(link,link.label+' ↗');
+      a.classList.toggle('practice-part',link.kind==='part'||link.kind==='all');
+      a.onclick=closePracticeMenu;return a;
+    }));
   }
-  if (!entry) closePracticeMenu();
+  [...$('practiceLinks').children].forEach((a,i)=>{
+    const on=active.includes(guide.links[i]);a.classList.toggle('current',on);
+    if(on)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current');
+  });
 }
 function rememberDocument(document) {
   try { localStorage.setItem('naranhi-last-document', JSON.stringify(document)); } catch {}
@@ -569,16 +579,18 @@ const bookNav = (() => {
   const tabs=$('bookTabs'), pane=$('bookNav'), tree=$('bookTree'), search=$('bookQuery');
   let activePdf=null, rows=[], selected=null, navigation=0, byDestination=new Map();
   function show(open) {
-    open=Boolean(open && rows.length);
+    open=Boolean(open && activePdf);
     $('shelfTab').setAttribute('aria-pressed',String(!open));
     $('outlineTab').setAttribute('aria-pressed',String(open));
     for (const el of [$('library'),$('librarySearch').parentElement,$('manageLibrary').parentElement]) el.hidden=open;
     pane.hidden=!open;
-    if(open) markPage(true);
+    if(open) markPage(true);else if(state.fileId)highlightFile(true);
   }
   function clear() {
     navigation++;activePdf=null;selected=null;rows=[];byDestination.clear();
-    search.value='';tabs.hidden=true;show(false);tree.replaceChildren();
+    guide=null;chosenRange=null;$('practiceDock').hidden=true;$('practiceLinks').replaceChildren();
+    $('bookPractice').replaceChildren();search.value='';tabs.hidden=false;$('outlineTab').disabled=true;
+    show(false);tree.replaceChildren();
   }
   const key = d => JSON.stringify(d);
   function filter() {
@@ -615,7 +627,8 @@ const bookNav = (() => {
   function build(item,parent,list,depth,labels) {
     const row={parent,children:[],expanded:depth===0,terms:item.title.toLowerCase().replace(/\s+/g,'')};
     const entry=document.createElement('li'),line=document.createElement('div'),button=document.createElement('button');
-    row.node=entry;row.button=button;
+    row.node=entry;row.button=button;row.dest=item.dest;
+    row.link=item.practice||item.link||parent?.link;
     const label=item.title.match(/ · (\d+)쪽$/);
     const display=label ? item.title.slice(0,label.index):item.title;
     line.className='book-line';line.style.setProperty('--level',String(Math.min(depth,3)));
@@ -634,29 +647,65 @@ const bookNav = (() => {
       toggle.onclick=()=>expand(row,sub.hidden);
       line.append(toggle);entry.append(sub);expand(row,row.expanded);
     }
-    button.className='book-jump';button.title=item.title;
+    button.className='book-jump';button.title=display;
     const text=document.createElement('span');text.textContent=display;button.append(text);
-    if(label) {
-      const folio=document.createElement('span');folio.className='book-folio';folio.textContent=label[1];button.append(folio);
+    const meta=document.createElement('small');meta.className='book-meta';button.append(meta);
+    row.size=document.createElement('span');row.size.className='book-size';
+    if(item.items?.length){
+      const count=document.createElement('span');
+      count.className='book-count';count.textContent=item.items.length+'개';
+      count.title='하위 목차 '+count.textContent;meta.append(count);
     }
+    meta.append(row.size);
     button.onclick=item.dest ? ()=>void jump(item.dest,row) : ()=>row.toggle?.click();
     button.disabled=!item.dest&&!row.toggle;line.append(button);
+    if(item.practice){
+      const link=practiceAnchor(item.practice,'문제 ↗');
+      line.append(link);
+    }
     for(const child of item.items||[])build(child,row,row.list,depth+1,labels);
+  }
+  async function sizeRows(pdf,items){
+    // Imported PDFs often store destinations as indirect references.
+    for(const r of items){
+      if(pdf!==activePdf)return;
+      if(!r.dest||r.page)continue;
+      try{
+        const d=typeof r.dest==='string'?await pdf.getDestination(r.dest):r.dest;
+        r.page=(Number.isInteger(d[0])?d[0]:await pdf.getPageIndex(d[0]))+1;
+      }catch{}
+    }
+    if(pdf!==activePdf)return;
+    const basis=outlineBytes(pdf,items,state.fileBytes);
+    for(const row of items)if(row.bytes){
+      row.size.textContent='약 '+formatSize(row.bytes);
+      row.size.title=basis+' 추정치 · 공용 페이지는 나눠 계산';
+    }
+    markPage(true);
   }
   async function load(pdf) {
     try {
-      const outline=await pdf.getOutline();
-      if(pdf!==state.pdf||!outline?.length) return;
-      const labels=await pdf.getPageLabels().catch(()=>null);
-      if(pdf!==state.pdf) return;
+      const native=await pdf.getOutline().catch(()=>null);
+      if(pdf!==state.pdf)return;
+      const resolved=documentGuide(pdf,native||[],practiceCatalog);
+      const outline=resolved.outline;
+      const labels=native?.length?await pdf.getPageLabels().catch(()=>null):null;
+      if(pdf!==state.pdf)return;
+      guide=resolved;
+      if(guide.whole)$('bookPractice').append(practiceAnchor(guide.whole,guide.whole.label+' ↗'));
+      syncPractice();
       activePdf=pdf;
       const numbers=new Map((labels||[]).map((s,i)=>[s,i+1]));
       const frag=document.createDocumentFragment();
       for(const item of outline)build(item,null,frag,0,numbers);
-      tree.replaceChildren(frag);tabs.hidden=false;
+      tree.replaceChildren(frag);tabs.hidden=false;$('outlineTab').disabled=false;
       $('bookTitle').textContent=state.name.replace(/\.pdf$/i,'');
-      $('noBookmark').hidden=true;
-      show(outline.some(item=>item.items?.length)&&!$('librarySearch').matches(':focus'));
+      $('bookBytes').textContent=state.fileBytes?formatSize(state.fileBytes):'';
+      void sizeRows(pdf,rows);
+      $('noBookmark').textContent=outline.length?'일치하는 항목이 없습니다.':'이 PDF에는 등록된 목차가 없습니다.';
+      $('noBookmark').hidden=!!outline.length;
+      search.parentElement.hidden=!outline.length;
+      show(!!outline.length&&!$('librarySearch').matches(':focus'));
     } catch { if (pdf===state.pdf) clear(); }
   }
   async function jump(dest,row=byDestination.get(key(dest))) {
@@ -668,6 +717,7 @@ const bookNav = (() => {
       if(token!==navigation||pdf!==state.pdf)return;
       if(n<1||n>pdf.numPages||!Number.isInteger(n))throw new Error();
       state.page=spreadStart(n,pdf.numPages,state.mode,state.cover);
+      chosenRange=row?.link?{link:row.link,page:n}:null;
       if(row) {
         selected?.button.removeAttribute('aria-current');selected=row;row.page=n;
         markPage(true);
@@ -705,7 +755,7 @@ const bookNav = (() => {
         if(!rect.every(Number.isFinite)||rect[0]+rect[2]<=0||rect[1]+rect[3]<=0||rect[0]>=1||rect[1]>=1)continue;
         const btn=document.createElement('button');btn.className='doc-goto';
         ['left','top','width','height'].forEach((k,i)=>btn.style[k]=(rect[i]*100)+'%');
-        btn.title=a.contentsObj?.str||byDestination.get(key(a.dest))?.button.title||'문서 안에서 이동';
+        btn.title=(a.contentsObj?.str||byDestination.get(key(a.dest))?.button.title||'문서 안에서 이동').replace(/ · \d+쪽$/,'');
         btn.setAttribute('aria-label',btn.title);btn.onclick=()=>void jump(a.dest);frame.append(btn);
       }
     } catch { /* Malformed optional annotations must not block the page raster. */ }
@@ -814,7 +864,7 @@ async function prefetch(start, documentId, renderId, protectedKeys) {
   } catch { /* Prefetch is optional; the visible-page renderer reports real errors. */ }
 }
 
-async function openPdf(source, name, key, fileId = '') {
+async function openPdf(source, name, key, fileId = '', fileBytes=0) {
   closePracticeMenu();
   closeReaderPanels(); wheelNavigation.reset(performance.now());
   clearTimeout(toastTimer); $('toast').hidden = true;
@@ -823,7 +873,7 @@ async function openPdf(source, name, key, fileId = '') {
   bookNav.clear();
   const oldTask = state.loadingTask; state.loadingTask = null; state.pdf = null; state.pages.clear(); clearCache();
   if ($('passwordDialog').open) $('passwordDialog').close(); state.pendingPassword = null;
-  state.key = key; state.name = name; state.fileId = fileId; state.rotation = 0; state.zoom = viewing.zoom; state.fit = viewing.fit;
+  state.fileBytes=fileBytes;state.key = key; state.name = name; state.fileId = fileId; state.rotation = 0; state.zoom = viewing.zoom; state.fit = viewing.fit;
   $('welcome').hidden = true; $('reader').hidden = false; $('spread').replaceChildren();
   setDocumentTitle(name);
   $('loadingText').textContent = '문서를 여는 중…'; $('loading').hidden = false;
@@ -877,7 +927,7 @@ async function openLocalFile(file, {restore = false} = {}) {
     };
     transport.abort = () => { aborted = true; };
     return {range: transport};
-  }, file.name, key);
+  }, file.name, key, '',file.size);
   const documentId = state.documentId;
   const opened = await opening;
   if (opened && !restore && state.documentId === documentId) {
@@ -890,66 +940,48 @@ async function openLocalFile(file, {restore = false} = {}) {
 function openLibraryFile(file, {restore = false} = {}) {
   if (!restore) startupCancelled = true;
   if (restore && matchMedia('(display-mode: fullscreen)').matches) enterReading({requestFullscreen:false});
-  return openPdf({url: `${file.custom?'/api/books/pdf':'/api/pdf'}?id=${encodeURIComponent(file.id)}`}, file.name, `library:${file.id}:${file.modified}`, file.id);
+  return openPdf({url: `${file.custom?'/api/books/pdf':'/api/pdf'}?id=${encodeURIComponent(file.id)}`}, file.name, `library:${file.id}:${file.modified}`, file.id,file.size);
 }
-function highlightFile(reveal = false) {
-  document.querySelectorAll('.library summary').forEach(summary => summary.classList.remove('current'));
-  for (const button of document.querySelectorAll('.file-item')) {
-    const selected = button.dataset.id === state.fileId;
-    button.classList.toggle('selected', selected);
-    if (selected) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
-    if (!selected) continue;
-    let parent = button.parentElement.closest('details');
-    while (parent) {
-      parent.querySelector(':scope > summary')?.classList.add('current');
-      if (reveal) { parent.open = true; treeOpen.set(parent.dataset.key, true); }
-      parent = parent.parentElement.closest('details');
-    }
+function highlightFile(reveal=false) {
+  for(const button of $('library').querySelectorAll('.file-item')){
+    const selected=button.dataset.id===state.fileId;
+    button.classList.toggle('selected',selected);
+    if(selected){
+      button.setAttribute('aria-current','page');
+      if(reveal&&!$('library').hidden)button.scrollIntoView({block:'nearest'});
+    }else button.removeAttribute('aria-current');
   }
 }
-function renderLibrary() {
-  const query = $('librarySearch').value.trim().toLowerCase();
-  if (!libraryQuery) $('library').querySelectorAll('details').forEach(details => treeOpen.set(details.dataset.key, details.open));
-  libraryQuery = query; $('library').replaceChildren();
-  let matches = 0;
-  for (const group of state.library) {
-    const files = group.files.filter(file => `${file.relativePath} ${file.name}`.toLowerCase().includes(query));
-    if (!files.length && !(group.custom&&!query)) continue; matches += files.length;
-    function branch(label, key, className) {
-      const details = document.createElement('details'); details.className = className; details.dataset.key = key;
-      details.open = Boolean(query || treeOpen.get(key));
-      const summary = document.createElement('summary'); summary.textContent = label; details.append(summary);
-      details.addEventListener('toggle', () => { if (!query && details.isConnected) treeOpen.set(key, details.open); });
-      return details;
+function renderLibrary(){
+  const library=$('library'),query=$('librarySearch').value.toLowerCase().trim();
+  const frag=document.createDocumentFragment();
+  for(const group of [...state.library].sort((a,b)=>Number(!!b.custom)-Number(!!a.custom))){
+    const label=group.name.replace(/ pdf$/i,'');
+    const files=group.files.filter(file=>(label+' '+file.relativePath+' '+file.name).toLowerCase().includes(query));
+    if(!files.length)continue;
+    const section=document.createElement('section'),heading=document.createElement('h3');
+    section.dataset.key=group.name;section.className='shelf-group';
+    heading.textContent=label+' · '+files.length;section.append(heading);
+    for(const file of files){
+      const button=document.createElement('button');
+      button.className='file-item';button.dataset.id=file.id;button.title=file.relativePath;
+      button.innerHTML=fileIcon;
+      const info=document.createElement('span'),title=document.createElement('span'),detail=document.createElement('span');
+      title.className='name';title.textContent=file.name.replace(/\.pdf$/i,'');
+      detail.className='size';
+      const folder=file.relativePath.split('/').slice(0,-1).join(' › ');
+      detail.textContent=[folder,formatSize(file.size)].filter(Boolean).join(' · ');
+      info.append(title,detail);button.append(info);
+      button.onclick=()=>void openLibraryFile(file);
+      section.append(button);
     }
-    const details = branch(`${group.name.replace('유관사 ', '').replace(' pdf', '')} · ${files.length}`, group.name, 'toc-group');
-    if(group.custom&&group.tree){
-      const included=new Set(files.map(file=>file.id));
-      function addNodes(nodes,parent){let count=0;for(const node of nodes){if(node.kind==='folder'){const nested=branch(node.name,group.name+'/'+node.id,'toc-folder'),children=addNodes(node.children,nested);if(children||!query){parent.append(nested);count+=children;}}else if(included.has(node.file.id)){const file=node.file,button=document.createElement('button');button.className='file-item';button.dataset.id=file.id;button.title=file.relativePath;button.innerHTML=fileIcon;const info=document.createElement('span'),title=document.createElement('span'),size=document.createElement('span');title.className='name';title.textContent=file.name.replace(/\.pdf$/i,'');size.className='size';size.textContent=formatSize(file.size);info.append(title,size);button.append(info);button.onclick=()=>{void openLibraryFile(file);};parent.append(button);count++;}}return count;}
-      addNodes(group.tree,details);$('library').append(details);continue;
-    }
-    const folders = new Map([['', details]]);
-    if(group.custom&&!query)for(const fullPath of group.folders||[]){let parent=details,folderPath='';for(const folder of fullPath.split('/')){folderPath+='/'+folder;if(!folders.has(folderPath)){const nested=branch(folder,group.name+folderPath,'toc-folder');parent.append(nested);folders.set(folderPath,nested);}parent=folders.get(folderPath);}}
-    for (const file of files) {
-      let parent = details, folderPath = '';
-      for (const folder of file.relativePath.split('/').slice(0, -1)) {
-        folderPath += '/' + folder;
-        if (!folders.has(folderPath)) {
-          const nested = branch(folder, group.name + folderPath, 'toc-folder');
-          parent.append(nested); folders.set(folderPath, nested);
-        }
-        parent = folders.get(folderPath);
-      }
-      const button = document.createElement('button'); button.className = 'file-item'; button.dataset.id = file.id; button.title = file.relativePath;
-      button.innerHTML = fileIcon; const info = document.createElement('span'), title = document.createElement('span'), size = document.createElement('span');
-      title.className = 'name'; title.textContent = file.name.replace(/\.pdf$/i, ''); size.className = 'size'; size.textContent = formatSize(file.size); info.append(title, size); button.append(info);
-      button.onclick = () => { void openLibraryFile(file); };
-      parent.append(button);
-    }
-    $('library').append(details);
+    frag.append(section);
   }
-  if (!matches) { const message = document.createElement('p'); message.className = 'muted'; message.textContent = query ? '일치하는 파일이 없습니다.' : 'PDF 열기로 파일을 선택해 주세요.'; $('library').append(message); }
-  highlightFile();
+  if(!frag.childElementCount){
+    const message=document.createElement('p');message.className='muted';
+    message.textContent=query?'일치하는 파일이 없습니다.':'PDF 열기로 파일을 선택해 주세요.';frag.append(message);
+  }
+  library.replaceChildren(frag);highlightFile();
 }
 async function loadLibrary() {
   try { const response = await fetch('/api/library'); if (!response.ok) throw new Error(); state.library = (await response.json()).groups; renderLibrary(); }

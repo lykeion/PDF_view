@@ -14,12 +14,12 @@
   <div class="workspace">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-heading"><span>내 책장</span><button class="sidebar-open" id="openFile" title="PDF 열기 (Ctrl + O)"><span aria-hidden="true">＋</span> PDF 열기</button></div>
-      <div class="segmented book-tabs" id="bookTabs" aria-label="자료 탐색" hidden>
+      <div class="segmented book-tabs" id="bookTabs" aria-label="자료 탐색">
         <button id="shelfTab" aria-pressed="true" aria-controls="library">책장</button>
-        <button id="outlineTab" aria-pressed="false" aria-controls="bookNav">문서 목차</button>
+        <button id="outlineTab" disabled aria-pressed="false" aria-controls="bookNav">문서 목차</button>
       </div>
       <nav id="bookNav" aria-label="현재 PDF 목차" hidden>
-        <div id="bookTitle"></div>
+        <div class="book-heading"><div><div id="bookTitle"></div><div id="bookBytes"></div></div><div id="bookPractice"></div></div>
         <label class="library-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="bookQuery" type="search" placeholder="목차 검색" aria-label="목차 검색"></label>
         <p class="muted" id="noBookmark" hidden>일치하는 항목이 없습니다.</p>
         <ul id="bookTree"></ul>
@@ -32,7 +32,7 @@
 
     <main id="main">
       <section id="welcome" class="welcome">
-        <button id="welcomeLibrary" class="text-button welcome-library" aria-controls="sidebar" title="목차 열기">☰ 목차</button>
+        <button id="welcomeLibrary" class="text-button welcome-library" aria-controls="sidebar" title="책장 열기">☰ 책장</button>
         <div class="welcome-copy"><span class="eyebrow">A LITTLE ROOM FOR READING</span><h1>크기가 달라도,<br>읽기는 나란히.</h1><p>서로 다른 PDF 페이지를 같은 크기로.<br>읽는 흐름이 끊기지 않는 나만의 책장.</p></div>
         <button class="drop-card" id="dropOpen"><span class="book-art"><span class="book-page left"><i></i><i></i><i></i><i></i><i></i></span><span class="book-page right"><i></i><i></i><i></i><i></i><i></i></span></span><strong>PDF를 여기에 놓으세요</strong><span>또는 클릭해서 파일 선택</span><span class="drop-note">왼쪽 책장에서도 바로 열 수 있어요</span></button>
         <div class="welcome-features"><span><b>01</b> 자동 크기 맞춤</span><span><b>02</b> 빠른 페이지 넘김</span><span><b>03</b> 자유로운 확대</span></div>
@@ -124,10 +124,10 @@
         <div id="readingPage" class="reading-hud reading-page" aria-live="polite" aria-atomic="true"></div>
         <time id="readingClock" class="reading-hud reading-clock" aria-label="현재 시간 (한국시간)"></time>
         <div id="practiceDock" class="practice-dock" hidden>
-          <a id="currentPractice" target="_blank" rel="noopener noreferrer">기출 풀기 ↗</a>
-          <button id="practiceToggle" aria-label="장별 기출 목록" aria-expanded="false">⌃</button>
+          <a id="currentPractice" target="_blank" rel="noopener noreferrer">문제 풀기 ↗</a>
+          <button id="practiceToggle" aria-label="레일노트 문제 목록" aria-expanded="false">⌃</button>
           <section id="practicePopover" class="practice-popover" aria-label="이 교재의 레일노트 문제" hidden>
-            <div class="practice-heading"><strong id="practiceTitle"></strong><button id="practiceClose" aria-label="기출 목록 닫기">×</button></div>
+            <div class="practice-heading"><strong id="practiceTitle"></strong><button id="practiceClose" aria-label="문제 목록 닫기">×</button></div>
             <div id="practiceLinks"></div>
           </section>
         </div>
@@ -148,7 +148,7 @@
   </dialog>
   <dialog id="libraryManager" class="library-manager" aria-labelledby="libraryManagerTitle">
     <div class="panel-heading"><strong id="libraryManagerTitle">내 자료와 목차 관리</strong><button id="libraryManagerClose" class="icon-button" aria-label="책장 관리 닫기">×</button></div>
-    <p>파일을 선택해 등록하면 이 프로그램의 자료 폴더에 복사해 보관합니다. 기본 교재는 기존 목차에서 계속 볼 수 있습니다.</p>
+    <p>파일을 선택해 등록하면 이 프로그램의 자료 폴더에 복사해 보관합니다. 기본 교재는 책장에 계속 표시됩니다.</p>
     <div class="catalog-actions"><button id="catalogAddPdf" class="primary">PDF 등록</button><button id="catalogAddDirectory" class="text-button">폴더째 등록</button><button id="catalogRoot" class="text-button">맨 위 선택</button></div>
     <input id="catalogFiles" type="file" accept=".pdf,application/pdf" multiple hidden><input id="catalogDirectory" type="file" webkitdirectory multiple hidden>
     <div class="catalog-folder"><input id="catalogNewFolder" placeholder="새 목차 / 폴더 이름" aria-label="새 목차 이름" maxlength="180"><button id="catalogAddFolder" class="text-button">목차 추가</button></div>

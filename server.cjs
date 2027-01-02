@@ -24,7 +24,7 @@ const WORKSPACE = path.resolve(ROOT, '..', '..');
 const LIBRARY_ROOT = fs.existsSync(path.join(ROOT, 'library')) ? path.join(ROOT, 'library') : WORKSPACE;
 const INSTANCE = crypto.createHash('sha256').update(path.resolve(ROOT).toLowerCase()).digest('hex').slice(0, 16);
 const LIBRARY_NAMES = ['유관사 개념 pdf', '유관사 기출 pdf', '유관사 최빈출 pdf'];
-const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json', 'handoff.html', 'handoff.js']);
+const STATIC_FILES = new Set(['index.html', 'app.js', 'style.css', 'layout.mjs', 'display-raster.mjs', 'display-worker.mjs', 'margin-crop.mjs', 'wheel-navigation.mjs', 'gpt-question.mjs', 'favicon.svg', 'app-icon.ico', 'practice-links.json','management-links.mjs','retail-outline.mjs','practice-routes.mjs','outline-bytes.mjs','page-weights.mjs', 'handoff.html', 'handoff.js']);
 STATIC_FILES.add('library-manager.mjs');STATIC_FILES.add('update-client.mjs');STATIC_FILES.add('viewer-session.mjs');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
