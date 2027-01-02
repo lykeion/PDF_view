@@ -32,22 +32,23 @@ kbd{font:10px "Segoe UI",sans-serif;color:var(--muted);white-space:nowrap}
 .library-search{margin:0 18px 16px;display:flex;align-items:center;gap:9px;padding:10px 11px;border:1px solid var(--line);border-radius:7px;background:#f4f6f0;color:#899084}
 .library-search svg{width:15px;height:15px}.library-search input{width:100%;min-width:0;border:0;background:none;outline:0;font-size:11px}
 .library{flex:1;min-height:0;overflow:auto;padding:0 12px 20px;scrollbar-width:thin}
-.shelf-group summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;padding:14px 9px;font-weight:600;border-radius:6px}
-.shelf-group summary:hover{background:#799d821e}
-.shelf-group summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
-.shelf-group[open] summary::before{transform:rotate(45deg)}
-.shelf-group summary span{margin-left:auto}
-.shelf-group summary span{font-size:10px;font-weight:400;color:var(--muted)}
+.subject-book{display:flex;align-items:center;gap:11px;width:100%;padding:17px 12px;text-align:left;border-radius:8px;font-size:14px}
+.subject-book+.subject-book{margin-top:4px}
+.subject-book svg{width:17px;height:20px;color:var(--green)}
+.subject-book span{margin-left:auto;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.subject-book:hover,.subject-book.selected{background:#78938725}
+.subject-book.selected strong{color:var(--green)}
+.soft-colors .subject-book svg,.soft-colors .subject-book.selected strong{color:#b9d5c8}
+#bookTree .book-file.current>.book-line>.book-jump{color:#285c46;background:#e3eee7}
+.soft-colors #bookTree .book-file.current>.book-line>.book-jump{background:#36453f;color:#d9f0df}
+#bookTree .book-extra{border-top:1px dashed var(--line);margin-top:14px}
+#bookTree .book-extra>.book-line{color:var(--muted)}
+#bookTree .book-extra>.book-line .book-jump{flex-direction:row;justify-content:space-between;align-items:center;font-size:11px}
+#bookTree .book-extra>.book-line .book-meta{display:none}
+#bookTree .book-extra>.book-line .book-jump::after{content:"보기"}
+#bookTree .book-extra>.book-line .book-chevron[aria-expanded=true]+.book-jump::after{content:"숨기기"}
+#bookBytes{overflow-wrap:anywhere}
 #importCategory{font-size:12px;background:var(--paper);border-radius:6px;border:1px solid var(--line);padding:0 8px}
-.shelf-group{border-top:1px solid var(--line)}
-.shelf-group summary{font-size:12px;letter-spacing:-.02em;color:var(--green)}
-.soft-colors .shelf-group summary{color:#b9cebf}
-.file-item{padding-left:20px}
-.library .folder-label{color:#929a8e;font-size:10px;padding:12px 12px 6px}
-.file-item{width:100%;padding:11px 10px;display:flex;text-align:left;gap:10px;align-items:flex-start;border-radius:6px;margin:2px 0}
-.file-item svg{width:15px;height:18px;color:#929e8d;margin-top:1px}.file-item>span{min-width:0;line-height:1.6}
-.file-item .name{display:block;font-size:12px;word-break:keep-all;overflow-wrap:anywhere}.file-item .size{display:block;overflow-wrap:anywhere;color:#687568;font-size:10px;margin-top:2px}
-.file-item:hover{background:#eef1e9}.file-item.selected{background:#e3ebe1;color:#2c563e}.file-item.selected svg{color:#3c7254}
 .sidebar-foot{padding:18px;border-top:1px solid var(--line);font-size:10px;color:#92998f;display:flex;gap:8px;align-items:center}
 .small-dot{display:inline-block;width:5px;height:5px;background:#6e9a79;border-radius:50%}
 body.sidebar-hidden .sidebar{display:none}

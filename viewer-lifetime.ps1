@@ -87,39 +87,70 @@ public sealed class ViewerLifetime : IDisposable {
  public int Windows(){int count=0;EnumWindows(delegate(IntPtr window,IntPtr unused){uint pid;GetWindowThreadProcessId(window,out pid);if(HasBrowser((int)pid)&&IsWindowVisible(window)){StringBuilder name=new StringBuilder(128);GetClassName(window,name,128);if(name.ToString().StartsWith("Chrome_WidgetWin",StringComparison.Ordinal))count++;}return true;},IntPtr.Zero);return count;}
  public void Release(){if(!Limits(0))throw new InvalidOperationException("Cannot release viewer job");released=true;}
  public void Dispose(){foreach(IntPtr h in helpers.Values)TerminateProcess(h,0);if(!released){foreach(IntPtr h in browsers.Values)TerminateProcess(h,0);}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}foreach(IntPtr h in browsers.Values)CloseHandle(h);foreach(IntPtr h in helpers.Values)CloseHandle(h);browsers.Clear();helpers.Clear();}
+ // Retain the server process handle throughout the watch. A recycled PID
+ // must not let a caller outlive the server that originally started it.
+ sealed class ServerExit : System.Threading.WaitHandle {
+  public ServerExit(int pid) {
+   SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(OpenProcess(0x100000,false,pid),true);
+  }
+ }
+ static bool HandedOff(string path,int pid) {
+  try {
+   // This private marker is written as JSON.stringify({pid:process.pid}) by Node.
+   const string prefix="{\"pid\":";
+   string value=File.ReadAllText(path).Trim();
+   int owner;
+   return value.StartsWith(prefix,StringComparison.Ordinal)&&value.EndsWith("}",StringComparison.Ordinal)
+    &&Int32.TryParse(value.Substring(prefix.Length,value.Length-prefix.Length-1),out owner)&&owner>0&&owner!=pid;
+  }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+ }
+ public static void Run(int serverPid,string root,string profile,bool launchers) {
+  root=Path.GetFullPath(root);profile=Path.GetFullPath(profile);
+  string ownerPath=Path.Combine(profile,"lifetime-owner.json");
+  int self=System.Diagnostics.Process.GetCurrentProcess().Id;
+  using(var server=new ServerExit(serverPid))
+  using(var scope=new ViewerLifetime()){
+   bool seen=false,reported=false;
+   var clock=System.Diagnostics.Stopwatch.StartNew();
+   long scanAt=0;
+   var input=ReadCommand();
+   Console.WriteLine("{\"event\":\"ready\"}");
+   for(;;) {
+    bool stop=server.SafeWaitHandle.IsInvalid||server.WaitOne(0);
+    if(input.IsCompleted) {
+     string cmd=input.Result;
+     if(cmd=="release") {
+      scope.Release();Console.WriteLine("{\"event\":\"released\"}");return;
+     }
+     if(cmd==null||cmd=="close")stop=true;
+     else input=ReadCommand();
+    }
+    if(stop||clock.ElapsedMilliseconds>=scanAt) {
+     if(HandedOff(ownerPath,serverPid)){scope.Release();return;}
+     try{scope.Scan(root,profile,serverPid,self,launchers);}
+     catch(Exception){Console.Error.WriteLine("Viewer process scan unavailable.");}
+     if(stop) {
+      if(HandedOff(ownerPath,serverPid))scope.Release();
+      return;
+     }
+     scanAt=clock.ElapsedMilliseconds+(clock.ElapsedMilliseconds<3500?900:seen?12000:5000);
+    }
+    if(scope.Windows()>0){seen=true;reported=false;}
+    else if(seen&&!reported){Console.WriteLine("{\"event\":\"closed\"}");reported=true;}
+    // Normal close comes from the session stream. Wake immediately on a
+    // command or parent exit, retaining the visible-window fallback.
+    System.Threading.WaitHandle.WaitAny(new System.Threading.WaitHandle[]{server,((IAsyncResult)input).AsyncWaitHandle},500);
+   }
+  }
+ }
+ public static int Main(string[] args) {
+  int pid;
+  if((args.Length!=3&&args.Length!=4)||!Int32.TryParse(args[0],out pid)||pid<=0||
+     (args.Length==4&&args[3]!="--track-launchers"))return 2;
+  Console.OutputEncoding=new UTF8Encoding(false);
+  Run(pid,args[1],args[2],args.Length==4);
+  return 0;
+ }
 }
 '@
-$scope=$null
-try {
- $Root=[IO.Path]::GetFullPath($Root);$ProfileRoot=[IO.Path]::GetFullPath($ProfileRoot)
- $server=$null
- try{$server=[Diagnostics.Process]::GetProcessById($ServerPid);$start=$server.StartTime.ToUniversalTime().Ticks}catch{$start=0}
- $scope=[ViewerLifetime]::new();$inputTask=[ViewerLifetime]::ReadCommand();$seenWindow=$false;$reportedClosed=$false
- $ownerPath=[IO.Path]::Combine($ProfileRoot,'lifetime-owner.json');$ownerStamp=0
- $elapsed=[Diagnostics.Stopwatch]::StartNew();$nextScan=0
- [Console]::WriteLine('{"event":"ready"}')
- while($true){
-  try{
-   $stamp=[IO.File]::GetLastWriteTimeUtc($ownerPath).Ticks
-   if($stamp -ne $ownerStamp -and [IO.File]::Exists($ownerPath)){
-    $owner=[IO.File]::ReadAllText($ownerPath) | ConvertFrom-Json
-    if($owner.pid -ne $ServerPid){$scope.Release();break}
-    $ownerStamp=$stamp
-   }
-  }catch{}
-  $shouldClose=$false
-  if($inputTask.IsCompleted){$command=$inputTask.Result;if($command -eq 'release'){$scope.Release();[Console]::WriteLine('{"event":"released"}');break};if($null -eq $command -or $command -eq 'close'){$shouldClose=$true}else{$inputTask=[ViewerLifetime]::ReadCommand()}}
-  try{$server.Refresh();if($server.HasExited -or $server.StartTime.ToUniversalTime().Ticks -ne $start){$shouldClose=$true}}catch{$shouldClose=$true}
-  # Session events drive normal shutdown. Discover newly started windows promptly,
-  # then slow down process queries. Always rescan at exit, including server crashes.
-  if($shouldClose -or $elapsed.ElapsedMilliseconds -ge $nextScan){
-   try{$scope.Scan($Root,$ProfileRoot,$ServerPid,$PID,[bool]$TrackLaunchers)}catch{[Console]::Error.WriteLine('Viewer process scan unavailable.')}
-   $period=if($elapsed.ElapsedMilliseconds -lt 3500){900}elseif($seenWindow){12000}else{5000}
-   $nextScan=$elapsed.ElapsedMilliseconds+$period
-  }
-  if($shouldClose){break}
-  $windows=$scope.Windows();if($windows -gt 0){$seenWindow=$true;$reportedClosed=$false}
-  elseif($seenWindow -and -not $reportedClosed){[Console]::WriteLine('{"event":"closed"}');$reportedClosed=$true}
-  $null=$inputTask.Wait(500)
- }
-} finally {if($scope){$scope.Dispose()};if($server){$server.Dispose()}}
+[ViewerLifetime]::Run($ServerPid,$Root,$ProfileRoot,[bool]$TrackLaunchers)

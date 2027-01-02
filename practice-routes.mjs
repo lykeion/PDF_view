@@ -1,4 +1,4 @@
-import {splitGuide} from './management-split.mjs';
+import {splitGuide,splitFile} from './management-split.mjs';
 import management from './management-links.mjs';
 import {retailOutline} from './retail-outline.mjs';
 
@@ -69,4 +69,107 @@ export function visiblePractice(guide,pages){
   }
   if(!result.size&&guide.links.length===1)result.add(guide.links[0]);
   return [...result];
+}
+
+// Collection and per-file navigation share the same guide.
+export const subjects={retail:'유관사',business:'경영',ncs:'NCS',other:'내 자료'};
+const nameOf=file=>file.name.replace(/\.pdf$/i,'').replace(/^(\d+)_/,'$1 ');
+const sum=nodes=>nodes.reduce((s,n)=>s+n.bytes,0);
+function group(title,items,props={}){
+  return {title,items,folder:true,bytes:sum(items),...props};
+}
+function folders(records){
+  const items=[],groups=new Map();
+  for(const {parts,node} of records){
+    if(!parts.length){items.push(node);continue;}
+    const [name,...rest]=parts;
+    if(!groups.has(name)){
+      const branch=group(name,[]);
+      groups.set(name,{branch,records:[]});
+      items.push(branch);
+    }
+    groups.get(name).records.push({parts:rest,node});
+  }
+  for(const {branch,records} of groups.values()){
+    branch.items=folders(records);branch.bytes=sum(branch.items);
+  }
+  return items;
+}
+function pathOf(subject,file){
+  const parts=file.relativePath.split('/').slice(0,-1);
+  const split=splitFile(file);
+  if(subject==='business'&&split?.subject==='business'){
+    return split.part?[['','1편 인사·조직·전략','2편 마케팅','3편 경영과학·운영관리'][split.part]]:[];
+  }
+  if(subject==='retail'){
+    const path=file.group+'/'+file.relativePath;
+    if(/기출/.test(path)){
+      const year=path.match(/20\d\d년/);
+      return year?['기출문제',year[0]]:['기출문제'];
+    }
+    if(/최빈출/.test(path))return ['최빈출'];
+    const index=parts.findIndex(p=>/유관사 개념 pdf/.test(p));
+    return ['개념',...parts.slice(index+1).map(s=>s.replace(/^(\d+)\.\s*/,'$1. '))];
+  }
+  return parts;
+}
+const number=file=>{
+  const row=splitFile(file);
+  return row?.subject==='ncs'?row.number:null;
+};
+export function startFile(subject,files){
+  const first=subject==='ncs'?files.find(f=>number(f)===1):
+    subject==='retail'?files.find(f=>/^\d+_목차\.pdf$/i.test(f.name)&&!/기출/.test(f.relativePath)):
+    subject==='business'?files.find(f=>splitFile(f)?.index===0):null;
+  return first||files[0];
+}
+
+// Branches refer to original files. Loading one PDF populates only its own
+// native outline, so browsing a collection never decodes the other books.
+export function collectionOutline(subject,files,current,outline){
+  function leaf(file,tag='',title=nameOf(file),page=0,select=items=>items,bytes=file.size){
+    const active=file.id===current.id;
+    return {file,tag,title,page,bytes,active,items:active?select(outline):[]};
+  }
+  if(subject!=='ncs')return folders(files.map(file=>({parts:pathOf(subject,file),node:leaf(file)})));
+  const known=new Map(),extra=[];
+  for(const file of files){
+    const id=number(file);
+    if(id===null||known.has(id))extra.push(file);else known.set(id,file);
+  }
+  const communication=known.get(1),math=known.get(2),problem=known.get(3),answers=known.get(11);
+  const psat=[],module=[],rest=[];
+  if(communication){
+    psat.push(leaf(communication,'psat','의사소통능력'));
+    module.push(leaf(communication,'module','의사소통능력'));
+  }
+  if(math){
+    // Verified edition: 기초연산 9–34, 기초통계 35–48, 도표분석 49–66, 도표작성 67–78.
+    const sizes=splitFile(math).sizes;
+    const range=(from,to)=>sizes.slice(from-1,to).reduce((a,b)=>a+b,0);
+    psat.push(leaf(math,'data','수리능력 · 자료해석',35,a=>a.slice(4),range(35,78)),
+      leaf(math,'applied','수리능력 · 응용수리',9,a=>a.slice(3,4),range(9,34)));
+    module.push(leaf(math,'module','수리능력'));
+  }
+  if(problem){
+    psat.push(leaf(problem,'psat','문제해결능력'));
+    module.push(leaf(problem,'module','문제해결능력'));
+  }
+  const roots=[];
+  if(psat.length)roots.push(group('피셋형',psat));
+  if(module.length)roots.push(group('모듈형',module));
+  let relevant=0;
+  if(answers){
+    relevant=splitFile(answers).sizes.slice(1,25).reduce((a,b)=>a+b,0);
+    roots.push(leaf(answers,'answers','정답과 해설 · 코레일',2,a=>a.slice(1,4),relevant));
+  }
+  if(known.has(0))rest.push(leaf(known.get(0)));
+  for(let n=4;n<=10;n++)if(known.has(n))rest.push(leaf(known.get(n)));
+  if(answers){
+    const hidden=answers.size-relevant;
+    rest.push(leaf(answers,'extra','기타 정답과 해설',26,a=>[...a.slice(4),...a.slice(0,1)],hidden));
+  }
+  rest.push(...folders(extra.map(file=>({parts:pathOf(subject,file),node:leaf(file)}))));
+  if(rest.length)roots.push(group('나머지 목차',rest,{extra:true}));
+  return roots;
 }

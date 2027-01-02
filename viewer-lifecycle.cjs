@@ -3,6 +3,7 @@ const path=require('node:path');
 const fs=require('node:fs');
 const {spawn}=require('node:child_process');
 const {stopChildren,resumeChildren}=require('./managed-processes.cjs');
+const {guardianCommand}=require('./viewer-guardian.cjs');
 let active=null;
 function attachViewerLifecycle(server,{root=__dirname,profileRoot=path.join(root,'.browser-profile'),enabled=true,guardian=process.platform==='win32',graceMs=2200,startupMs=90000,exit=()=>process.exit(process.exitCode||0)}={}){
  const clients=new Set(),sockets=new Set();let idleTimer,startupTimer,closing=false,updating=false,guard=null,releaseWaiter=null,guardianReady=false;
@@ -19,18 +20,45 @@ function attachViewerLifecycle(server,{root=__dirname,profileRoot=path.join(root
   clients.add(res);const keepalive=setInterval(()=>{if(!res.destroyed)res.write(': alive\n\n');},15000);
   res.once('close',()=>{clearInterval(keepalive);clients.delete(res);armIdle();});return true;
  }
- function startGuardian(){
+ function startGuardian(fallback=false){
   if(!guardian||!enabled||closing)return;
   fs.mkdirSync(profileRoot,{recursive:true});
   fs.writeFileSync(path.join(profileRoot,'lifetime-owner.json'),JSON.stringify({pid:process.pid}));
-  const powershell=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
-  const args=['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(root,'viewer-lifetime.ps1'),'-ServerPid',String(process.pid),'-Root',root,'-ProfileRoot',profileRoot];
-  if(path.resolve(profileRoot).toLowerCase()===path.join(root,'.browser-profile').toLowerCase())args.push('-TrackLaunchers');
-  const child=spawn(powershell,args,{windowsHide:true,stdio:['pipe','pipe','pipe']});guard=child;guardianReady=false;let buffer='';
-  child.stdin.on('error',()=>{});child.stderr.on('data',chunk=>console.error('Viewer process monitor:',chunk.toString().trim()));
-  child.stdout.on('data',chunk=>{buffer+=chunk;let index;while((index=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,index).trim();buffer=buffer.slice(index+1);try{const event=JSON.parse(line);if(event.event==='ready')guardianReady=true;if(event.event==='closed')armIdle();if(event.event==='released'&&releaseWaiter){releaseWaiter(true);releaseWaiter=null;}}catch{}}});
-  child.once('error',()=>{if(!closing&&!updating)void shutdown('guardian-failed');});
-  child.once('exit',()=>{if(guard===child)guard=null;if(releaseWaiter){releaseWaiter(false);releaseWaiter=null;}if(!closing&&!updating)void shutdown('guardian-ended');});
+  const {file,args,compiled}=guardianCommand(root,profileRoot,fallback);
+  let child;
+  try { child=spawn(file,args,{windowsHide:true,stdio:['pipe','pipe','pipe']}); }
+  catch(error){
+   if(compiled)return startGuardian(true);
+   throw error;
+  }
+  guard=child;guardianReady=false;let buffer='';
+  child.stdin.on('error',()=>{});
+  child.stderr.on('data',chunk=>console.error('Viewer process monitor:',chunk.toString().trim()));
+  child.stdout.on('data',chunk=>{
+   if(guard!==child)return;
+   buffer+=chunk;let index;
+   while((index=buffer.indexOf('\n'))>=0){
+    const line=buffer.slice(0,index).trim();buffer=buffer.slice(index+1);
+    try{
+     const event=JSON.parse(line);
+     if(event.event==='ready')guardianReady=true;
+     if(event.event==='closed')armIdle();
+     if(event.event==='released'&&releaseWaiter){releaseWaiter(true);releaseWaiter=null;}
+    }catch{}
+   }
+  });
+  // On Windows a policy may prevent a newly built helper from starting.
+  // 'close' follows both spawn errors and exits, including the last stdout.
+  child.once('error',()=>{});
+  child.once('close',()=>{
+   if(guard!==child)return;
+   guard=null;
+   const ready=guardianReady;guardianReady=false;
+   if(releaseWaiter){releaseWaiter(false);releaseWaiter=null;}
+   if(closing||updating)return;
+   if(compiled&&!ready)return startGuardian(true);
+   void shutdown('guardian-ended');
+  });
  }
  async function stopGuardian(release=false){
   const child=guard;if(!child)return;
