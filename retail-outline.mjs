@@ -57,6 +57,8 @@ function questions(group, link = null) {
   }));
 }
 
+export function retailSource(fingerprint){return sources[fingerprint]||null;}
+
 export function retailOutline(pdf, practiceCatalog = []) {
   const source = sources[pdf?.fingerprints?.[0]];
   if (!source || source.numPages !== pdf.numPages) return null;

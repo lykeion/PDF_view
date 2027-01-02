@@ -1,6 +1,7 @@
 import {splitGuide,splitFile} from './management-split.mjs';
 import management from './management-links.mjs';
-import {retailOutline} from './retail-outline.mjs';
+import {retailOutline,retailSource} from './retail-outline.mjs';
+import weights from './page-weights.mjs';
 
 const retail='https://railnote.web.app/?exam=distribution-2&';
 const titleOf=item=>item.title.replace(/ · \d+쪽$/,'');
@@ -80,7 +81,7 @@ function group(title,items,props={}){
 }
 function folders(records){
   const items=[],groups=new Map();
-  for(const {parts,node} of records){
+  for(const {parts,node,parentPractice} of records){
     if(!parts.length){items.push(node);continue;}
     const [name,...rest]=parts;
     if(!groups.has(name)){
@@ -88,7 +89,9 @@ function folders(records){
       groups.set(name,{branch,records:[]});
       items.push(branch);
     }
-    groups.get(name).records.push({parts:rest,node});
+    const slot=groups.get(name);
+    if(parentPractice&&!rest.length)slot.branch.practice=parentPractice;
+    slot.records.push({parts:rest,node,parentPractice});
   }
   for(const {branch,records} of groups.values()){
     branch.items=folders(records);branch.bytes=sum(branch.items);
@@ -124,13 +127,63 @@ export function startFile(subject,files){
   return first||files[0];
 }
 
-// Branches refer to original files. Loading one PDF populates only its own
-// native outline, so browsing a collection never decodes the other books.
-export function collectionOutline(subject,files,current,outline){
-  function leaf(file,tag='',title=nameOf(file),page=0,select=items=>items,bytes=file.size){
-    const active=file.id===current.id;
-    return {file,tag,title,page,bytes,active,items:active?select(outline):[]};
+// A collection's tree is determined by its files, not the currently rendered PDF.
+// File ranges and Railnote routes can be selected before opening that file.
+function leaf(file,title=nameOf(file),props={}){
+  const pageCount=splitFile(file)?.pages??retailBySize.get(file.size)?.sizes.length;
+  return {file,title,tag:'',bytes:file.size,pageCount,items:[],...props};
+}
+const linkTo=(url,label)=>({url,label});
+const rangeBytes=(sizes,from,to)=>sizes.slice(from-1,to).reduce((sum,n)=>sum+n,0);
+function pageRange(sizes,page,end=sizes.length){
+  return {page,pageCount:end-page+1,bytes:rangeBytes(sizes,page,end)};
+}
+const retailBySize=new Map();
+for(const [fingerprint,sizes] of Object.entries(weights)){
+  const record=retailSource(fingerprint);
+  if(record)retailBySize.set(rangeBytes(sizes,1,sizes.length),{record,sizes});
+}
+export function isRetailFile(file){return retailBySize.has(file.size);}
+
+function retailRecord(file,catalog){
+  const metadata=retailBySize.get(file.size);
+  const node=leaf(file);
+  if(!metadata)return {node,parts:pathOf('retail',file)};
+  const {record,sizes}=metadata;
+  const {sourceId,group:folder,relativePath,subject,part}=record;
+  const parts=pathOf('retail',{group:folder,relativePath});
+  if(/^exam-\d{4}-[1-3]$|^frequent-s0[1-4]$/.test(sourceId)){
+    node.practice=linkTo(retail+'retailSource='+sourceId,node.title);
   }
+  if(!subject||!part)return {parts,node};
+  const entry=catalog.find(item=>item.group===folder&&item.relativePath===relativePath);
+  const scope=subject+'-'+part;
+  const title=part+'편 '+(entry?.label||node.title.replace(/^\d+\s*/,''));
+  const practice=linkTo(retail+'retailPart='+scope,subject+'과목 '+title);
+  if(!entry?.links?.length)return {parts,node:{...node,practice}};
+  const items=entry.links.map(link=>{
+    const label=link.kind==='textbook'?'교재 말미 문제':link.label;
+    return leaf(file,label,{tag:link.kind+'-'+link.pageStart,
+      ...pageRange(sizes,link.pageStart,link.pageEnd),sizeBasis:'페이지별 압축 용량 기준',
+      practice:linkTo(link.url,subject+'과목 '+part+'편 '+label)});
+  });
+  return {parts,node:group(title,items,{practice,bytes:file.size,sourceName:file.name}),
+    parentPractice:linkTo(retail+'retailSubject='+subject,parts.at(-1))};
+}
+function businessRecord(file){
+  const split=splitFile(file);
+  const parts=pathOf('business',file);
+  if(split?.subject!=='business'||!split.part)return {parts,node:leaf(file)};
+  const chapter=management.chapters[split.index-1];
+  const part=management.parts.find(p=>p.part===split.part);
+  const title=chapter.number+'장 '+nameOf(file).replace(/^\d+\s*/,'');
+  return {parts,node:leaf(file,title,{practice:linkTo(chapter.url,split.part+'편 '+title)}),
+    parentPractice:linkTo(part.url,parts[0])};
+}
+
+export function collectionOutline(subject,files,catalog=[]){
+  if(subject==='business')return folders(files.map(businessRecord));
+  if(subject==='retail')return folders(files.map(file=>retailRecord(file,catalog)));
   if(subject!=='ncs')return folders(files.map(file=>({parts:pathOf(subject,file),node:leaf(file)})));
   const known=new Map(),extra=[];
   for(const file of files){
@@ -138,36 +191,32 @@ export function collectionOutline(subject,files,current,outline){
     if(id===null||known.has(id))extra.push(file);else known.set(id,file);
   }
   const communication=known.get(1),math=known.get(2),problem=known.get(3),answers=known.get(11);
+  // These are user-defined study shortcuts, not item classifications.
   const psat=[],module=[],rest=[];
   if(communication){
-    psat.push(leaf(communication,'psat','의사소통능력'));
-    module.push(leaf(communication,'module','의사소통능력'));
+    psat.push(leaf(communication,'의사소통능력',{tag:'psat'}));
+    module.push(leaf(communication,'의사소통능력',{tag:'module'}));
   }
   if(math){
-    // Verified edition: 기초연산 9–34, 기초통계 35–48, 도표분석 49–66, 도표작성 67–78.
-    const sizes=splitFile(math).sizes;
-    const range=(from,to)=>sizes.slice(from-1,to).reduce((a,b)=>a+b,0);
-    psat.push(leaf(math,'data','수리능력 · 자료해석',35,a=>a.slice(4),range(35,78)),
-      leaf(math,'applied','수리능력 · 응용수리',9,a=>a.slice(3,4),range(9,34)));
-    module.push(leaf(math,'module','수리능력'));
+    const {sizes}=splitFile(math);
+    psat.push(leaf(math,'수리능력 · 자료해석',{tag:'data',...pageRange(sizes,35,78),hint:'기초통계·도표분석·도표작성'}),
+      leaf(math,'수리능력 · 응용수리',{tag:'applied',...pageRange(sizes,9,34),hint:'기초연산'}));
+    module.push(leaf(math,'수리능력',{tag:'module'}));
   }
   if(problem){
-    psat.push(leaf(problem,'psat','문제해결능력'));
-    module.push(leaf(problem,'module','문제해결능력'));
+    psat.push(leaf(problem,'문제해결능력',{tag:'psat'}));
+    module.push(leaf(problem,'문제해결능력',{tag:'module'}));
   }
   const roots=[];
-  if(psat.length)roots.push(group('피셋형',psat));
-  if(module.length)roots.push(group('모듈형',module));
-  let relevant=0;
-  if(answers){
-    relevant=splitFile(answers).sizes.slice(1,25).reduce((a,b)=>a+b,0);
-    roots.push(leaf(answers,'answers','정답과 해설 · 코레일',2,a=>a.slice(1,4),relevant));
-  }
+  const hint='같은 교재의 학습 범위 바로가기';
+  if(psat.length)roots.push(group('피셋형',psat,{hint}));
+  if(module.length)roots.push(group('모듈형',module,{hint}));
   if(known.has(0))rest.push(leaf(known.get(0)));
   for(let n=4;n<=10;n++)if(known.has(n))rest.push(leaf(known.get(n)));
   if(answers){
-    const hidden=answers.size-relevant;
-    rest.push(leaf(answers,'extra','기타 정답과 해설',26,a=>[...a.slice(4),...a.slice(0,1)],hidden));
+    const {sizes}=splitFile(answers);
+    roots.push(leaf(answers,'정답과 해설 · 코레일',{tag:'answers',...pageRange(sizes,2,25)}));
+    rest.push(leaf(answers,'기타 정답과 해설',{tag:'extra',...pageRange(sizes,26)}));
   }
   rest.push(...folders(extra.map(file=>({parts:pathOf(subject,file),node:leaf(file)}))));
   if(rest.length)roots.push(group('나머지 목차',rest,{extra:true}));
